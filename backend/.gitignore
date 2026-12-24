@@ -43,6 +43,7 @@ src/main/resources/application-local.properties
 .env
 .env.*
 !.env.example
+!src/test/resources/.env.properties
 .env.example
 report.docs
 ROADMAP.md
