@@ -1,21 +1,22 @@
 # StudentPG Bhopal — Phase 2 Bug Register (`docs/BUGS.md`)
 
-- **Date:** 2026-12-25
+- **Date:** 2026-12-26
 - **Branch:** `fix/production-audit-and-fixes`
 - **Mode:** Audit & Runtime Verification Only — **no source code modified or fixed**
 - **Privacy & Live Safety:**
-  - Zero connection to MongoDB Atlas (live DB blocked by Phase 1 isolation guard).
+  - Zero connection to MongoDB Atlas (live DB blocked by Phase 1 isolation guard; runtime QA executed from empty scratch directory `qa-backend-cwd` with zero access to `backend/.env`).
   - Zero connection to user's personal Chrome profile. Browser QA ran in a brand-new temporary profile via installed Playwright Chromium (`C:\Users\hp\AppData\Local\ms-playwright\chromium-1255\chrome-win64\chrome.exe`, `--user-data-dir=<scratch>/qa-isolated-profile-*`, deleted automatically after exit).
-  - Zero real emails sent and zero production Cloudinary uploads performed.
+  - Zero real emails sent (local mock Brevo sink captured `3` OTP emails on `http://127.0.0.1:19999/v3/smtp/email`).
+  - Zero production Cloudinary uploads performed (dummy Cloudinary keys `disabled-qa-local`; fake PGs seeded with existing local `/areas/*.jpg` assets).
 
 ---
 
 ## 1. Classification Rule (Strict)
 
 Per founder instruction:
-- **`RUNTIME` | `CONFIRMED`:** Actually reproduced by executing the app, build, CLI audit, Node `jose` repro, Spring Boot boot probe, or isolated Chromium browser. (**8 bugs**)
-- **`CODE` | `SUSPECTED`:** Identified from reading source code / git history / env key names, awaiting full local-MongoDB runtime reproduction once Docker Desktop pipe is reachable. (**31 bugs**)
-- **`Not Verified`:** Runtime flows blocked by Docker MongoDB being unreachable (`127.0.0.1:27017` closed) or external mock/staging verification pending.
+- **`RUNTIME` | `CONFIRMED`:** Actually reproduced by executing the app (local MongoDB `7.0.50` `rs0` + Spring Boot + Next.js + mock Brevo), backend test suite (`88/88`), build, CLI audit, Node `jose` repro, Spring Boot boot probe, or isolated Chromium browser. (**30 bugs**)
+- **`CODE` | `SUSPECTED`:** Identified from reading source code / git history / env key names, awaiting targeted reproduction (e.g., proxy route, Cloudinary cleanup, load profiling, container stack, dropdown logout click). (**10 bugs**)
+- **`Not Verified`:** Flows still pending staging/external verification (see Section 6).
 
 ---
 
@@ -23,193 +24,213 @@ Per founder instruction:
 
 | Check | Command / Runtime Probe | Exit / Status | Exact Observed Result |
 | :--- | :--- | :---: | :--- |
-| **Backend Tests (`.\mvnw.cmd test`)** | Unmodified shell (`MONGO_URI` unset, `backend/.env` present) | `1` | **88 tests run: 85 passed, 0 failures, 3 errors, 0 skipped.** All 3 errors occurred in `ContactControllerAtomicityTest.setup:47` (`Connection refused: getsockopt` on `127.0.0.1:27017`). `TestMongoSafetyGuardTest` passed (`2/2`), confirming `.env.test.nonexistent` was loaded instead of `backend/.env`. |
-| **Docker / MongoDB Probe** | `docker ps`, `\\.\pipe\*`, `tasklist`, `netstat -ano` | **UNREACHABLE** | `open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.`; zero `docker`/`mongo` named pipes; zero `Docker*`/`com.docker*`/`mongod*` processes; no listener on port `27017`. **88/88 could NOT be confirmed.** |
+| **Portable MongoDB `7.0.50` & `mongosh 2.14.4`** | Official `mongodb.com` ZIP downloads -> SHA-256 verified -> extracted to `D:\mongo` (no Windows service, no admin install) | `OK` | `mongodb-windows-x86_64-7.0.50.zip` (`639,190,593` B, SHA-256 `7f38e36c17d83b3cdb41298c559c6cff5175ca2e984d3a6618ba4ff0262e9868`, match `True`); `mongosh-2.14.4-win32-x64.zip` (`63,613,199` B, SHA-256 `9b7123c2992a289632d0f15ad4d2c16dc71d2208a86e953d17afde5eb85fd7bf`, match `True`). `mongod` initialized replica set `rs0` on `127.0.0.1:27017` (`D:\mongo\data`, `{ ok: 1 }`). |
+| **Backend Tests (`.\mvnw.cmd test`)** | Unmodified shell (`MONGO_URI` unset, `backend/.env` present) against local `127.0.0.1:27017` `rs0` | `0` | **`Tests run: 88, Failures: 0, Errors: 0, Skipped: 0`**, `BUILD SUCCESS` (`Total time: 40.534 s`). Includes `ContactControllerAtomicityTest` (`3/3`) and `TestMongoSafetyGuardTest` (`2/2`, loaded `src/test/resources/.env.test.nonexistent`). |
 | **Frontend Lint / TSC / Test** | `npm run lint`, `npx tsc --noEmit`, `npm test` | `0` | Lint `0`, TSC `0`, Vitest `6/6` files (`36/36` tests passed). |
 | **Frontend Build** | `npm run build` | `0` | **49/49 routes generated.** **No `ƒ Middleware` bundle emitted.** |
 | **Frontend Audit** | `npm audit --omit=dev` | `1` | **4 vulnerabilities (2 moderate, 2 high):** `postcss <=8.5.22` (high, nested in `next`), `semver 7.0.0 - 7.8.5` (moderate), `zod <4.6.6` (high). |
 | **SSR Route-Guard Probe** | `http://127.0.0.1:3000` (unauthenticated, redirects disabled) | `0` | `/`, `/admin`, `/owner/dashboard`, `/owner/add-pg`, `/api/auth/session`, `/support`, `/search?saved=true`, `/auth/login` all returned **`HTTP 200`** (no server-side redirect). |
-| **JWT Mismatch Repro (`jose`)** | `SignJWT` (`HS512`, 64-byte secret) -> `jwtVerify` (`['HS256']` vs `['HS512']`) | `0` | `HS256_VERIFY=REJECTED ERR_JOSE_ALG_NOT_ALLOWED`; `HS512_VERIFY=ACCEPTED`. |
-| **Isolated Chromium QA** | `chromium-1255` headless, clean temp `--user-data-dir`, `12` pages x `4` viewports (`320x667`, `390x844`, `768x1024`, `1440x900`) | `0` | Zero horizontal document scrolling (`scrollWidth === innerWidth`) across all 48 checks; however **`320px` homepage visually clips hero photo, search placeholder, and `Filters` pill** (`home_320x667.png`). Unauthenticated `/admin` client-redirected to `/admin/login` after `GET http://localhost:8080/api/auth/session` failed; `/owner/dashboard` mounted & fired failing listing fetch (`Failed to load owner listings`) before client-redirecting to `/owner/login`. `/search?saved=true` ignored `saved=true`. `/search?q=<script>alert(1)</script>` triggered zero alerts/errors. `/owner/login` empty submit validated cleanly (`Email is required`, `Password must be at least 8 characters long`). `/support` does NOT render `SupportContactCard` (`support_after_submit.png`). |
+| **JWT Mismatch Repro (`jose` + Backend Login)** | Node `jose` (`HS512` vs `HS256`) + `POST /api/auth/owner/login` & `/api/auth/admin/login` | `0` | `HS256_VERIFY=REJECTED ERR_JOSE_ALG_NOT_ALLOWED`; `HS512_VERIFY=ACCEPTED`. Live backend cookies emit JWT header `eyJhbGciOiJIUzUxMiJ9` (`HS512`, token payload/signature masked). |
+| **Isolated Full-Stack API QA** | `phase2_runtime_api_qa.js` against `studentpg_phase2_qa` (`rs0`), mock Brevo (`:19999`), dummy Cloudinary, fake admin & 3 fake owners (`qa-verified`, `qa-unverified`, `qa-rejected`), 5 seeded fake PGs | `0` | `mockBrevoCapturedCount: 3` (all OTPs captured locally, `0` real emails). Reproduced `BUG-004`, `BUG-005`, `BUG-009`, `BUG-010`, `BUG-011`, `BUG-012`, `BUG-013`, `BUG-014`, `BUG-015`, `BUG-016`, `BUG-021`, `BUG-028`, `BUG-038`. Contact CAPTCHA endpoint returned `200`; bad CAPTCHA returned `400`. |
+| **Isolated Chromium Public QA** | `chromium-1255` headless, clean temp `--user-data-dir`, `12` pages x `4` viewports (`320`, `390`, `768`, `1440`) | `0` | Zero horizontal document scroll (`scrollWidth === innerWidth`) across all 48 checks, **but `320px` hero visually clips image, placeholder & `Filters` pill** (`home_320x667.png`). Unauthenticated `/admin` client-redirected after failed `GET http://localhost:8080/api/auth/session`; `/owner/dashboard` fired failing fetch before redirecting; `/search?saved=true` ignored `saved=true`; `/search?q=<script>alert(1)</script>` produced 0 alerts/errors; `/support` does NOT render `SupportContactCard`. |
+| **Isolated Chromium Authenticated QA** | `phase2_auth_browser_qa.js` (Student, Unverified Owner, Verified Owner, Admin) | `0` | Captured screenshots in `scratch/phase2-auth-screenshots/`: `student_search_1440.png` (`1/0` badge + unverified owner PG shown as `✓ Verified`), `pg_details_1440.png` (`₹10,000`/`₹8,000`/`₹6,560` + `24x7 Security` with `powerBackup=false`), `owner_settings_submit.png` (`Validation Failed`), `admin_logged_in_1440.png` (fake KPI deltas, overlapping bottom panels, `Appro...` truncation, bell badge `5` with `403` network error), `admin_pg_listings_empty.png` (`No Listings Found` despite 5 DB PGs). |
+
+### Seeded Fake QA Records (`studentpg_phase2_qa`, local only)
+- **Fake Admin:** `qa-admin@example.local` (`ROLE_ADMIN`)
+- **Fake Owners (OTP-verified via mock Brevo):** `qa-verified@example.local` (`6b2e91876c2290b0c08f3bb0`, `VERIFIED`), `qa-unverified@example.local` (`6b2e91886c2290b0c08f3bb1`, `NOT_VERIFIED`), `qa-rejected@example.local` (`6b2e91896c2290b0c08f3bb2`, `REJECTED`)
+- **Fake PGs:**
+  - `660000000000000000000001`: `QA Verified Sunrise Boys PG` (`APPROVED`, verified owner, `MALE`, `rent=8000`, `powerBackup=false`, 5 images)
+  - `660000000000000000000002`: `QA LEAK Unverified Owner PG` (`APPROVED`, `NOT_VERIFIED` owner, `FEMALE`, `rent=6000`, 5 images)
+  - `660000000000000000000003`: `QA Pending Review PG` (`PENDING`, verified owner, 5 images)
+  - `660000000000000000000004`: `QA Zero Image PG` (`APPROVED`, verified owner, `MALE`, `rent=5500`, `images=[]`)
+  - `660000000000000000000005`: `QA Cache Test PG` (`APPROVED`, `qa-rejected` initially `PENDING`, `images=[]`)
 
 ---
 
-## 3. Bug Register Summary Table
+## 3. Bug Register Summary Table (`40` Bugs: `30 RUNTIME | CONFIRMED`, `10 CODE | SUSPECTED`)
 
 | ID | Sev | Evidence | Status | Title |
 | :--- | :---: | :---: | :---: | :--- |
 | `BUG-001` | P0 | `RUNTIME` | **CONFIRMED** | Next.js Edge middleware misplaced (`frontend/middleware.ts`) — SSR returns `200`, dashboard fires fetch before client redirect |
-| `BUG-002` | P0 | `RUNTIME` | **CONFIRMED** | JWT algorithm mismatch (`HS256` in `jose` rejects `HS512` token with `ERR_JOSE_ALG_NOT_ALLOWED`) |
+| `BUG-002` | P0 | `RUNTIME` | **CONFIRMED** | JWT algorithm mismatch (`HS256` in `jose` rejects `HS512` token emitted by backend) |
 | `BUG-003` | P0 | `CODE` | SUSPECTED | Missing `JWT_SECRET` in `frontend/.env` and `docker-compose.yml` |
-| `BUG-004` | P0 | `CODE` | SUSPECTED | Backend public queries omit Owner `verificationStatus == VERIFIED && active == true` double gate |
-| `BUG-005` | P0 | `CODE` | SUSPECTED | Pre-KYC PG submission blocked in `PGService.addPG` and `add-pg/page.tsx` |
+| `BUG-004` | P0 | `RUNTIME` | **CONFIRMED** | Backend public queries leak `APPROVED` PG of `NOT_VERIFIED` owner with green `✓ Verified` badge |
+| `BUG-005` | P0 | `RUNTIME` | **CONFIRMED** | Pre-KYC PG submission blocked (`400`) in backend and `/owner/add-pg` UI |
 | `BUG-006` | P0 | `RUNTIME` | **CONFIRMED** | Backend boot crash (`PlaceholderResolutionException`) when `CAPTCHA_SECRET` is missing from `backend/.env` |
 | `BUG-007` | P0 | `CODE` | SUSPECTED | Historical secrets committed in git history (`MONGO_URI`, `CAPTCHA_SECRET` fallback) |
-| `BUG-008` | P0 | `CODE` | SUSPECTED | Fake synthetic room-type pricing (`1.25x` / `0.82x` multipliers) |
-| `BUG-009` | P1 | `CODE` | SUSPECTED | Auth rate-limit bypass via left-most `X-Forwarded-For` parsing & broad RFC1918 proxy trust |
-| `BUG-010` | P1 | `CODE` | SUSPECTED | `AdminService` missing `@CacheEvict` on owner KYC approve / reject |
-| `BUG-011` | P1 | `CODE` | SUSPECTED | Admin PG table always empty (`Page<PG>` vs `PG[]` mismatch) |
-| `BUG-012` | P1 | `CODE` | SUSPECTED | `PGService` returns validation/auth errors inside HTTP `201` / `200` `MessageResponse(true, ...)` |
-| `BUG-013` | P1 | `CODE` | SUSPECTED | `OwnerService` case-sensitive `findByEmail()` & unsafe email change without revocation |
-| `BUG-014` | P1 | `CODE` | SUSPECTED | `/owner/settings` profile update omits required `email` & `whatsappNumber` |
-| `BUG-015` | P1 | `CODE` | SUSPECTED | `POST /api/owner/profile-image` sends JSON to multipart Spring endpoint (`415`) |
-| `BUG-016` | P1 | `CODE` | SUSPECTED | `POST /api/owner/pgs/[id]/images` JSON->multipart mismatch + double-nested `MessageResponse` |
+| `BUG-008` | P0 | `RUNTIME` | **CONFIRMED** | Fake synthetic room-type pricing (`₹10,000` / `₹8,000` / `₹6,560` via `1.25x` / `0.82x` multipliers) |
+| `BUG-009` | P1 | `RUNTIME` | **CONFIRMED** | Auth rate-limit bypass via rotating left-most `X-Forwarded-For` (`13 x 401`, no `429`) |
+| `BUG-010` | P1 | `RUNTIME` | **CONFIRMED** | `AdminService` missing `@CacheEvict` on owner KYC reject/approve (PG still returned `200` after DB `REJECTED`) |
+| `BUG-011` | P1 | `RUNTIME` | **CONFIRMED** | Admin PG table shows `"No Listings Found"` despite 5 PGs in DB (`Page<PG>` vs `PG[]` mismatch) |
+| `BUG-012` | P1 | `RUNTIME` | **CONFIRMED** | `PGService` returns validation/auth errors inside HTTP `201` / `200` `MessageResponse(true, ...)` |
+| `BUG-013` | P1 | `RUNTIME` | **CONFIRMED** | `OwnerService` email change keeps `emailVerified=true`, `tokenVersion=0`, old JWT still `200` (plus 8 case-sensitive `findByEmail()` calls) |
+| `BUG-014` | P1 | `RUNTIME` | **CONFIRMED** | `/owner/settings` profile update fails with `400 Validation Failed` (omits required `email` & `whatsappNumber`) |
+| `BUG-015` | P1 | `RUNTIME` | **CONFIRMED** | `POST /api/owner/profile-image` JSON->multipart mismatch returns `500` (`415` masked by `GlobalExceptionHandler`) |
+| `BUG-016` | P1 | `RUNTIME` | **CONFIRMED** | `POST /api/owner/pgs/[id]/images` returns `500` (`415` masked) + `DELETE` double-nests `MessageResponse` |
 | `BUG-017` | P1 | `CODE` | SUSPECTED | Login proxy routes split `Set-Cookie` on `,`, emit duplicate cookies, and are bypassed by forms |
 | `BUG-018` | P1 | `CODE` | SUSPECTED | Orphaned Cloudinary images on PG delete |
-| `BUG-019` | P3 | `CODE` | SUSPECTED | Unused dead component `SupportContactCard` contains fake local submit stub *(not rendered on `/support` — runtime corrected)* |
-| `BUG-020` | P1 | `CODE` | SUSPECTED | Hardcoded fake KPIs (`12%`/`8%`/`15%`/`5 new today`) & fallbacks (`?? 12`, `?? 5`, `?? 1243`) in Admin Dashboard |
-| `BUG-021` | P1 | `CODE` | SUSPECTED | Search keyword drops structured filters & hardcodes `sortBy=rent` |
-| `BUG-022` | P2 | `RUNTIME` | **CONFIRMED** | Blocking synchronous TTL `createIndex` calls in `ContactController.@PostConstruct` (~66s hang when DB unreachable) |
-| `BUG-023` | P2 | `CODE` | SUSPECTED | `AdminLogoutButton` redirects admins to `/owner/login` |
-| `BUG-024` | P2 | `CODE` | SUSPECTED | Multi-step PG wizards skip validation & `edit-pg` defaults `roomType` to `'Single Sharing'` |
-| `BUG-025` | P2 | `CODE` | SUSPECTED | `OwnerHeader` shows `"Pending Verification"` for `NOT_VERIFIED` & `REJECTED` |
-| `BUG-026` | P2 | `CODE` | SUSPECTED | `AdminDashboardView` invalid `lg:col-span-7.5`/`4.5`, dead time-range dropdown, 404 preview link, missing Reject |
+| `BUG-019` | P3 | `CODE` | SUSPECTED | Unused dead component `SupportContactCard` contains fake local submit stub *(not rendered on `/support`)* |
+| `BUG-020` | P1 | `RUNTIME` | **CONFIRMED** | Hardcoded fake KPI deltas (`12%`/`8%`/`15%`/`5 new today`) rendered live in Admin Dashboard |
+| `BUG-021` | P1 | `RUNTIME` | **CONFIRMED** | `GET /api/search?q=Bhopal&gender=FEMALE&maxRent=5000` ignores filters and returns `MALE` / `₹8,000` PGs |
+| `BUG-022` | P2 | `RUNTIME` | **CONFIRMED** | Blocking synchronous TTL `createIndex` calls in `ContactController.@PostConstruct` (`66.758s` hang when DB unreachable) |
+| `BUG-023` | P2 | `CODE` | SUSPECTED | `AdminLogoutButton` redirects admins to `/owner/login` *(dropdown click not exercised in QA script)* |
+| `BUG-024` | P2 | `RUNTIME` | **CONFIRMED** | `/owner/add-pg` advances past empty Step 1 straight to Step 2 (`edit-pg` defaults `roomType` to `'Single Sharing'`) |
+| `BUG-025` | P2 | `RUNTIME` | **CONFIRMED** | `OwnerHeader` shows `"Pending Verification"` for `NOT_VERIFIED` owner |
+| `BUG-026` | P2 | `RUNTIME` | **CONFIRMED** | `AdminDashboardView` overlaps bottom panels (`col75`/`col45` invalid spans), dead time-range filter, `404` preview link, missing Reject, `Appro...` truncation |
 | `BUG-027` | P2 | `CODE` | SUSPECTED | N+1 `ownerRepository.findById` query & `pgRepository.findAll()` scan in `AdminService.getDashboardOverview()` |
-| `BUG-028` | P2 | `CODE` | SUSPECTED | Missing `DELETE /api/notifications/[id]` proxy & error swallowing (`500`) on `PATCH .../read` |
+| `BUG-028` | P2 | `RUNTIME` | **CONFIRMED** | `DELETE /api/notifications/dummy-id` proxy returns `404` (missing route) & `PATCH .../read` swallows errors |
 | `BUG-029` | P2 | `RUNTIME` | **CONFIRMED** | Saved / Wishlist incomplete (`/search?saved=true` ignored at runtime; heart state ephemeral in code) |
-| `BUG-030` | P2 | `CODE` | SUSPECTED | Five Admin sidebar tabs (`Students`, `Reports`, `Enquiries`, `Users`, `Settings`) are static placeholders |
+| `BUG-030` | P2 | `RUNTIME` | **CONFIRMED** | Admin `Students` tab renders static placeholder (`Reports`, `Enquiries`, `Users`, `Settings` also placeholders in code) |
 | `BUG-031` | P2 | `RUNTIME` | **CONFIRMED** | Production dependency advisories from `npm audit --omit=dev` (2 moderate, 2 high) |
 | `BUG-032` | P2 | `CODE` | SUSPECTED | Deployment config mismatches (`nginx.conf`, `Dockerfile`, `docker-compose.yml`) |
-| `BUG-033` | P3 | `CODE` | SUSPECTED | `PGCard` shows `1/0` counter & opens empty gallery when listing has 0 images |
-| `BUG-034` | P3 | `CODE` | SUSPECTED | `PGDetailsView` hardcodes `"24x7 Security"` always available (`listing.powerBackup \|\| true`) |
-| `BUG-035` | P3 | `RUNTIME` | **CONFIRMED** | Unverified marketing claims rendered live on `/` (`50,000+`), `/owner/login` (`50K+`, `10K+`, `100+`, `24/7`), plus code hits in `/owner/register`, `/about`, `app/page.tsx` metadata |
+| `BUG-033` | P3 | `RUNTIME` | **CONFIRMED** | `PGCard` visibly displays **`1/0`** counter on `QA Zero Image PG` (`images=[]`) |
+| `BUG-034` | P3 | `RUNTIME` | **CONFIRMED** | `PGDetailsView` visibly renders `"24x7 Security"` even when `powerBackup=false` |
+| `BUG-035` | P3 | `RUNTIME` | **CONFIRMED** | Unverified marketing claims rendered live on `/` (`50,000+`), `/owner/login` (`50K+`, `10K+`, `100+`, `24/7`), plus code hits in `/owner/register`, `/about`, `app/page.tsx` |
 | `BUG-036` | P3 | `CODE` | SUSPECTED | Browser `alert()` used on owner dashboard delete failure |
 | `BUG-037` | P3 | `CODE` | SUSPECTED | Duplicate unused Next.js mail/admin proxy routes & stray artifacts (`PROJECT_AUDIT.md` Section 6) |
-| `BUG-038` | P3 | `CODE` | SUSPECTED | `backendClient` overwrites backend `401`/`403` JSON error messages with generic strings |
-| `BUG-039` | P2 | `RUNTIME` | **CONFIRMED** | Homepage `320px` mobile hero visually clips student photo, search placeholder, and `Filters` pill (`home_320x667.png`) |
+| `BUG-038` | P3 | `RUNTIME` | **CONFIRMED** | Proxy overwrites backend `401` JSON message (`Authentication required`) with generic string |
+| `BUG-039` | P2 | `RUNTIME` | **CONFIRMED** | Homepage `320px` mobile hero visually clips student photo, search placeholder, and `Filters` pill |
+| `BUG-040` | P2 | `RUNTIME` | **CONFIRMED** | **NEW:** `/admin` calls owner-only `GET /api/notifications/unread-count` -> **`403`**, falls back to hardcoded bell badge **`5`** |
 
 ---
 
-## 4. Detailed Findings (`BUG-001` – `BUG-039`)
+## 4. Detailed Findings (`BUG-001` – `BUG-040`)
 
 ### P0 — Production & Security Blockers
 
 #### `BUG-001` — Next.js Edge Middleware Misplaced & Ignored (`middleware.ts` Outside `src/`)
 - **Severity:** P0 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/middleware.ts:1-92`
-- **Steps to Reproduce:**
-  1. Run `npm run build` in `frontend/` -> route summary omits `ƒ Middleware`.
-  2. Probe `GET http://127.0.0.1:3000/admin`, `/owner/dashboard`, `/owner/add-pg` without cookies (`MaximumRedirection 0`).
-  3. Open `/admin`, `/owner/dashboard`, `/owner/add-pg` in isolated Chromium (`chromium-1255`).
-- **Root Cause & Evidence:** App Router resides under `frontend/src/app/`, so Next.js ignores `frontend/middleware.ts`. Server returned `HTTP 200` for `/admin` (`11615` B), `/owner/dashboard` (`27415` B), and `/owner/add-pg` (`19542` B). Client-side JS guards eventually redirected to `/admin/login` and `/owner/login`, **but** `/owner/dashboard` mounted and logged `Failed to load owner listings: Error: Failed to fetch listings` before redirecting, and `/admin` fired `GET http://localhost:8080/api/auth/session` (also proving `NEXT_PUBLIC_API_URL` is build-baked to `http://localhost:8080`).
-- **Fix Plan:** Move to `frontend/src/middleware.ts` together with `BUG-002` and `BUG-003`; confirm `ƒ Middleware` appears in `next build` and server emits `307`/`302` before SSR shell or dashboard mount.
+- **Evidence:** `npm run build` omits `ƒ Middleware`. Unauthenticated probes to `/admin`, `/owner/dashboard`, `/owner/add-pg` all returned `HTTP 200`. Isolated Chromium showed `/owner/dashboard` mounted and logged `Failed to load owner listings: Error: Failed to fetch listings` before client-redirecting to `/owner/login`, and `/admin` fired `GET http://localhost:8080/api/auth/session` before redirecting to `/admin/login`.
+- **Fix Plan:** Move to `frontend/src/middleware.ts` together with `BUG-002` and `BUG-003`; confirm `ƒ Middleware` appears in `next build` and server returns `307`/`302` before SSR render.
 
 #### `BUG-002` — JWT Signing Algorithm Mismatch (`HS256` Frontend vs `HS512` Backend)
 - **Severity:** P0 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/auth/jwt.ts:47-53`, `backend/src/main/java/com/studentpg/security/jwt/JwtService.java:66,121-127`
-- **Steps to Reproduce:** Execute Node `jose` runtime script signing a JWT with `HS512` and a 64-byte secret (matching JJWT `0.12.x` behavior in `JwtService.java:66,127`), then verify with `algorithms: ['HS256']`.
-- **Root Cause & Evidence:** Runtime output: `HS256_VERIFY=REJECTED ERR_JOSE_ALG_NOT_ALLOWED "alg" (Algorithm) Header Parameter value not allowed` vs `HS512_VERIFY=ACCEPTED`.
-- **Fix Plan:** Pin an explicit matching HS algorithm in both `JwtService.java` and `frontend/src/auth/jwt.ts` and add a cross-runtime regression test.
+- **Evidence:** Node `jose` repro gave `HS256_VERIFY=REJECTED ERR_JOSE_ALG_NOT_ALLOWED` vs `HS512_VERIFY=ACCEPTED`. Real backend login cookies from `POST /api/auth/admin/login` and `/api/auth/owner/login` carry JWT header `eyJhbGciOiJIUzUxMiJ9` (`HS512`; payload & signature `***MASKED***`).
+- **Fix Plan:** Pin matching explicit `HS512` algorithm in both `JwtService.java` and `frontend/src/auth/jwt.ts` with a cross-runtime test.
 
 #### `BUG-003` — Missing `JWT_SECRET` in `frontend/.env` & `docker-compose.yml`
 - **Severity:** P0 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting runtime verification once middleware runs)*
 - **Location:** `frontend/src/auth/jwt.ts:13-23`, `frontend/.env` *(key names only)*, `docker-compose.yml:47-51`
-- **Root Cause & Evidence:** `frontend/.env` contains legacy `COOKIE_SECRET` instead of `JWT_SECRET` (and lacks `BACKEND_INTERNAL_URL`, `NEXT_PUBLIC_APP_URL`). `docker-compose.yml:47-51` also omits `JWT_SECRET`. `jwt.ts:16-20` throws when missing.
+- **Evidence:** `frontend/.env` holds legacy `COOKIE_SECRET` instead of `JWT_SECRET` (and lacks `BACKEND_INTERNAL_URL`, `NEXT_PUBLIC_APP_URL`); `docker-compose.yml:47-51` omits `JWT_SECRET`. `jwt.ts:16-20` throws when unset.
 - **Fix Plan:** Supply identical server-side `JWT_SECRET` (never `NEXT_PUBLIC_`) across Vercel, Render, local `frontend/.env`, and `docker-compose.yml`.
 
 #### `BUG-004` — Backend Missing Public Visibility Double Gate (`APPROVED` AND Owner `VERIFIED` & `active`)
-- **Severity:** P0 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting Docker MongoDB runtime repro)*
+- **Severity:** P0 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `backend/src/main/java/com/studentpg/modules/student/service/StudentService.java:61-66,82,158-174,189-193,214-218,233-237,263-264,328-331`, `backend/src/main/java/com/studentpg/modules/search/service/SearchService.java:50,56`
-- **Root Cause & Evidence:** All public read/search/filter/nearby/suggestion/detail queries check only `approvalStatus == APPROVED`; none enforce `owner.verificationStatus == VERIFIED && owner.active == true`.
-- **Fix Plan:** Enforce the double gate across every public query and detail lookup on the backend with regression tests.
+- **Evidence (`phase2_runtime_api_report.json` + `student_search_1440.png`):**
+  - `listContainsUnverifiedOwnerPg: true`
+  - `leakDetailStatus: 200`, `leakDetailName: "QA LEAK Unverified Owner PG"` (owned by `NOT_VERIFIED` owner `6b2e91886c2290b0c08f3bb1`)
+  - Browser `/search` rendered `QA LEAK Unverified Owner PG` publicly with a green **`✓ Verified`** badge.
+  - Related detail anomaly: direct backend `GET /api/student/pgs/660000000000000000000003` (`PENDING` PG) returned **`HTTP 200`** with empty body (Next.js `/pg/660000000000000000000003` rendered `404 ERROR`).
+- **Fix Plan:** Enforce `pg.approvalStatus == APPROVED && owner.verificationStatus == VERIFIED && owner.active == true` on every public query and detail lookup on the backend, and return HTTP `404` when a PG is not publicly visible.
 
 #### `BUG-005` — Pre-KYC PG Submission Blocked (Contradicts Confirmed Founder Rule)
-- **Severity:** P0 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting Docker MongoDB owner login runtime repro)*
+- **Severity:** P0 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `backend/src/main/java/com/studentpg/modules/pg/service/PGService.java:125-127`, `frontend/src/app/owner/add-pg/page.tsx:233-244`
-- **Root Cause & Evidence:** Both backend (`IllegalStateException("Please verify yourself, then list your PG.")`) and UI block pre-KYC listing creation, contrary to the confirmed rule (allow `PENDING` submission pre-KYC; gate public visibility via `BUG-004`).
-- **Fix Plan:** Allow pre-KYC `PENDING` PG submission with a clear informational banner and enforce visibility solely via backend double gate.
+- **Evidence:** Calling PG creation as `qa-unverified@example.local` returned **`400`** `{"success":false,"status":400,"message":"Please verify yourself, then list your PG."}`. Browser `/owner/add-pg` blocked the form with `"Please verify yourself first"`.
+- **Fix Plan:** Allow verified-email owners to submit `PENDING` PGs pre-KYC with an informational banner, enforcing public visibility exclusively via `BUG-004`.
 
 #### `BUG-006` — Backend Fails Boot When `CAPTCHA_SECRET` Is Missing in `backend/.env`
 - **Severity:** P0 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `backend/src/main/resources/application.properties:120`, `backend/src/main/java/com/studentpg/modules/app/controller/ContactController.java:61-62,79-81`, `backend/.env` *(key names only)*
-- **Root Cause & Evidence:** Phase 0 Boot Probe 1 crashed on boot with `PlaceholderResolutionException: Could not resolve placeholder 'CAPTCHA_SECRET'`. Key-name audit confirms `CAPTCHA_SECRET` is still absent from local `backend/.env`.
+- **Evidence:** Boot Probe 1 crashed with `PlaceholderResolutionException: Could not resolve placeholder 'CAPTCHA_SECRET'`. Key-name audit confirms `CAPTCHA_SECRET` is absent from local `backend/.env`. (With dummy `CAPTCHA_SECRET` supplied in scratch QA, `GET /api/public/captcha` returned `200` and bad CAPTCHA returned `400`.)
 - **Fix Plan:** Set a rotated random `CAPTCHA_SECRET` (>= 32 chars) in local `backend/.env`, Render, and Docker `.env`.
 
 #### `BUG-007` — Historical Secrets Committed in Git History (`MONGO_URI` & `CAPTCHA_SECRET`)
 - **Severity:** P0 | **Evidence:** `CODE` | **Status:** SUSPECTED *(git-history scan found literals; live credential validity intentionally untested)*
-- **Location:** `backend/src/main/resources/application.properties` (commits `190f1b4`, `24f8ba2` Atlas `MONGO_URI`; `685958e`..pre-`b46f5bb` CAPTCHA fallback literal; removed in `bcb6a26`, `b46f5bb`). No secret values printed.
-- **Fix Plan:** Rotate MongoDB Atlas DB credentials and `CAPTCHA_SECRET` before production launch.
+- **Location:** `backend/src/main/resources/application.properties` (commits `190f1b4`, `24f8ba2` Atlas `MONGO_URI`; `685958e`..pre-`b46f5bb` CAPTCHA fallback literal; removed in `bcb6a26`, `b46f5bb`). Zero secret values printed.
+- **Fix Plan:** Founder manually rotates MongoDB Atlas credentials and `CAPTCHA_SECRET` before production launch.
 
 #### `BUG-008` — Fake Synthetic Room-Type Prices (`1.25x` / `0.82x` Multipliers)
-- **Severity:** P0 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting live PG detail page runtime repro with Docker MongoDB)*
+- **Severity:** P0 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/components/pg/PGDetailsView.tsx:201-218`
-- **Root Cause & Evidence:** Fabricates Single as `Math.round(baseRent * 1.25)` (`line 205`) and Triple as `Math.round(baseRent * 0.82)` (`line 215`).
-- **Fix Plan:** Present DB schema **migration plan** for founder approval first; then persist and render genuine per-room prices only.
+- **Evidence (`phase2_auth_browser_report.json` + `pg_details_1440.png`):** On `/pg/660000000000000000000001` (DB `rent=8000`), UI rendered: `Single Room ₹10,000 / month` (`1.25x`), `DOUBLE Sharing ₹8,000 / month`, `Triple Sharing ₹6,560 / month` (`0.82x`).
+- **Fix Plan:** Present additive DB schema **migration plan** for founder approval first; then persist and render genuine per-room prices only.
 
 ---
 
 ### P1 — Critical Functional & Security Bugs
 
 #### `BUG-009` — Auth Rate-Limit Bypass via Left-Most `X-Forwarded-For` Spoofing & Broad RFC1918 Trust
-- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting live backend runtime repro)*
+- **Severity:** P1 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `backend/src/main/java/com/studentpg/security/filter/AuthRateLimitingFilter.java:116-124,142-149`
-- **Root Cause & Evidence:** Parses `xForwardedFor.split(",")[0].trim()` (attacker-controlled left-most hop) and trusts all `isSiteLocalAddress()` private IPs (`line 144`) instead of only configured trusted proxies.
-- **Fix Plan:** Trust only configured proxy IPs/CIDRs and extract client IP right-to-left skipping trusted hops; add spoofed-header tests.
+- **Evidence (`phase2_runtime_api_report.json`):**
+  - 13 login requests with rotating `X-Forwarded-For: 203.0.113.<i>, 10.0.0.1`: `[401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401]` (`saw429WithRotatingXff: false`).
+  - 12 login requests with fixed `X-Forwarded-For: 203.0.113.250`: `[401 x10, 429, 429]` (`saw429WithSameXff: true`).
+- **Fix Plan:** Trust only configured proxy IPs/CIDRs and parse client IP right-to-left skipping trusted hops; add spoofed-header regression tests.
 
 #### `BUG-010` — `AdminService` Missing `@CacheEvict` on Owner KYC Approve / Reject
-- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting Docker MongoDB runtime repro)*
+- **Severity:** P1 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `backend/src/main/java/com/studentpg/modules/admin/service/AdminService.java:140-165`
-- **Root Cause & Evidence:** `approveOwnerVerification` (`line 140`) and `rejectOwnerVerification` (`line 152`) omit `@CacheEvict` on public Caffeine caches (`approvedPgs`, `pgDetails`, `searchSuggestions`, `pgSearch`), unlike `approvePG`/`rejectPG`/`deletePG`.
-- **Fix Plan:** Add `@CacheEvict(..., allEntries = true)` to both KYC review methods + regression test.
+- **Evidence (`phase2_runtime_api_report.json` + `student_search_1440.png`):** For `QA Cache Test PG` (`660000000000000000000005`), `beforeStatus: 200` -> `rejectKycStatus: 200` -> DB confirmed `dbOwnerVerificationStatus: "REJECTED"` -> **`afterStatus: 200`** (`afterOwnerVerificationField: null`), and card remained visible in `/search`.
+- **Fix Plan:** Add `@CacheEvict(..., allEntries = true)` to both `approveOwnerVerification` and `rejectOwnerVerification` + regression test.
 
 #### `BUG-011` — Admin PG Listings & Approvals Table Always Empty (`Page<PG>` vs `PG[]` Mismatch)
-- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting authenticated admin runtime repro)*
+- **Severity:** P1 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `backend/src/main/java/com/studentpg/modules/admin/controller/AdminController.java:51-83,152-153`, `frontend/src/features/admin-dashboard/api/adminApi.ts:23-35`, `frontend/src/app/admin/page.tsx:36,44-48`
-- **Root Cause & Evidence:** Backend returns Spring `Page<PG>` JSON object; frontend checks `Array.isArray(allPgs)` (`line 44`), always producing `[]`.
+- **Evidence (`phase2_runtime_api_report.json` + `admin_pg_listings_empty.png`):** Backend returned `allPgsIsArray: false`, `allPgsHasContentArray: true`, `allPgsTotalElements: 4`, `pendingIsArray: false`, `pendingHasContentArray: true`. Admin UI displayed `"No Listings Found"` across `ALL`, `PENDING`, `APPROVED`, `REJECTED` despite 5 real PGs in DB.
 - **Fix Plan:** Align contract (`PagedResponse<PG>` / unwrap `.content`) and wire real table pagination.
 
 #### `BUG-012` — `PGService.addPG` / `updatePG` / `deletePG` Return Errors Inside HTTP `201` / `200`
-- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting live backend runtime repro)*
+- **Severity:** P1 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `backend/src/main/java/com/studentpg/modules/pg/service/PGService.java:111-113,129-131,157-160,239-241,303-308,755-762`, `backend/src/main/java/com/studentpg/modules/pg/controller/PGController.java:49-56,93-102,109-117`
-- **Root Cause & Evidence:** Validation/ownership error strings are returned as `new MessageResponse(true, message)` inside HTTP `201`/`200`.
+- **Evidence (`phase2_runtime_api_report.json`):**
+  - `addWith1ImageStatus: 201`, body: `{"success":true,"message":"At least 5 images are required."}`
+  - `deleteMissingStatus: 200`, body: `{"success":true,"message":"PG not found or access denied."}`
 - **Fix Plan:** Throw mapped exceptions producing truthful HTTP `400`/`403`/`404` responses via `GlobalExceptionHandler`.
 
-#### `BUG-013` — `OwnerService` Case-Sensitive `findByEmail()` & Unsafe Email Edit Without Revocation
-- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting Docker MongoDB runtime repro)*
+#### `BUG-013` — `OwnerService` Unsafe Email Edit Without Revocation & Case-Sensitive `findByEmail()`
+- **Severity:** P1 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `backend/src/main/java/com/studentpg/modules/owner/service/OwnerService.java:101,139,205,251,429,442,509,614`, `frontend/src/app/owner/profile/page.tsx:563-584`
-- **Root Cause & Evidence:** 8 case-sensitive `findByEmail()` calls mismatch `findByEmailIgnoreCase()` used in auth/PG lookup; `updateMyProfile` (`line 442`) updates email without resetting `emailVerified` or incrementing `tokenVersion`.
-- **Fix Plan:** Use `findByEmailIgnoreCase` everywhere; require OTP re-verification + bump `tokenVersion` on email change.
+- **Evidence (`phase2_runtime_api_report.json`):**
+  - `emailChangeStatus: 200`; DB saved `email: "qa-changed@example.local"` while keeping `emailVerified: true` and `tokenVersion: 0`.
+  - **`oldJwtStatusAfterEmailChange: 200`** (old session JWT was NOT revoked; email restored afterward).
+  - Note: `forgotPasswordUppercaseStatus: 200` returned `"Please wait before requesting another code."`, confirming `forgotPassword` normalized email lowercase before lookup; 8 other `findByEmail()` calls remain case-sensitive.
+- **Fix Plan:** Replace remaining `findByEmail()` calls with `findByEmailIgnoreCase()`; require OTP re-verification and bump `tokenVersion` on email change.
 
 #### `BUG-014` — `/owner/settings` Profile Update Fails Validation (Missing `email` & `whatsappNumber`)
-- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting authenticated owner runtime repro)*
+- **Severity:** P1 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/app/owner/settings/page.tsx:73-77`, `backend/src/main/java/com/studentpg/modules/owner/dto/request/UpdateOwnerProfileRequest.java:18-35`
-- **Root Cause & Evidence:** Submits `{ name, phone }` while backend enforces `@NotBlank` on `email` and `whatsappNumber`.
-- **Fix Plan:** Send full required DTO fields or add a dedicated partial-update DTO.
+- **Evidence (`owner_settings_submit.png` + `phase2_runtime_api_report.json`):** `PUT /api/owner/profile` returned **`400`** `{"status":400,"message":"Validation Failed","errors":{"whatsappNumber":"WhatsApp number is required","email":"Email is required"}}` and UI displayed a red **`Validation Failed`** banner.
+- **Fix Plan:** Send full required DTO fields or introduce a dedicated partial-update DTO.
 
-#### `BUG-015` — Next.js Proxy `POST /api/owner/profile-image` Sends JSON to Multipart Endpoint
-- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting live backend runtime repro)*
-- **Location:** `frontend/src/app/api/owner/profile-image/route.ts:10-12`, `backend/src/main/java/com/studentpg/modules/owner/controller/OwnerController.java:193-207`
-- **Root Cause & Evidence:** Forwards JSON `{ publicId, url }` to `MULTIPART_FORM_DATA_VALUE` endpoint expecting `MultipartFile image` (`415`).
-- **Fix Plan:** Forward `FormData` multipart upload and unwrap `MessageResponse`.
+#### `BUG-015` — Next.js Proxy `POST /api/owner/profile-image` JSON->Multipart Mismatch (Returns `500`)
+- **Severity:** P1 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
+- **Location:** `frontend/src/app/api/owner/profile-image/route.ts:10-12`, `backend/src/main/java/com/studentpg/modules/owner/controller/OwnerController.java:193-207`, `GlobalExceptionHandler`
+- **Evidence (`phase2_runtime_api_report.json`):** Returned **`500`** `{"status":500,"message":"Internal server error."}` instead of `415` because `GlobalExceptionHandler` masks `HttpMediaTypeNotSupportedException` as `500`.
+- **Fix Plan:** Forward `FormData` multipart upload, unwrap `MessageResponse`, and map `HttpMediaTypeNotSupportedException` to HTTP `415` in `GlobalExceptionHandler`.
 
-#### `BUG-016` — Next.js Proxy `POST /api/owner/pgs/[id]/images` JSON->Multipart Mismatch + Double-Nested Responses
-- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting live backend runtime repro)*
+#### `BUG-016` — Next.js Proxy `POST /api/owner/pgs/[id]/images` Returns `500` + Double-Nested Responses
+- **Severity:** P1 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/app/api/owner/pgs/[id]/images/route.ts:10-16,46-54`, `frontend/src/app/api/owner/pgs/[id]/route.ts:28-33,46-51`, `frontend/src/app/api/owner/profile/route.ts:25-29`, `backend/src/main/java/com/studentpg/modules/pg/controller/PGController.java:93-102,156-168`
-- **Root Cause & Evidence:** `POST /images` forwards JSON to `MULTIPART_FORM_DATA_VALUE`; `PUT` types `MessageResponse` as `PG`; `DELETE`/`profile PUT` double-nest `MessageResponse` inside `{ message: { success, message } }`. No proxy exists for `PUT /{pgId}/images`.
-- **Fix Plan:** Align proxy content types and response shapes with Spring controllers.
+- **Evidence (`phase2_runtime_api_report.json`):**
+  - `postImagesJsonStatus: 500`, `{"status":500,"message":"Internal server error."}` (`415` masked).
+  - `deleteMissingProxyStatus: 200`, `{"message":{"success":true,"message":"PG not found or access denied."}}` (double-nested `MessageResponse`).
+- **Fix Plan:** Align proxy content types, add missing `PUT /{pgId}/images` proxy, and unwrap response shapes cleanly.
 
 #### `BUG-017` — Login Proxy Routes Split `Set-Cookie` on `,` & Emit Duplicate Conflicting Cookies (Unused by Login Forms)
-- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting live backend login runtime repro)*
+- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(proxy split path not runtime-reproduced)*
 - **Location:** `frontend/src/app/api/auth/owner/login/route.ts:8-25,65-78`, `frontend/src/app/api/auth/admin/login/route.ts:8-25,61-74`, `frontend/src/api/backendClient.ts:15-23`, `frontend/src/auth/cookies.ts:21-29`, `frontend/src/features/auth/components/OwnerLoginForm.tsx:9,15`, `frontend/src/features/auth/components/AdminLoginForm.tsx:4,11`
-- **Root Cause & Evidence:** `backendClient.ts:18` joins cookies with `', '`, login routes `.split(',')` (corrupting `Expires=Fri, ... GMT`), emit conflicting duplicate `set-cookie` headers, and forms bypass these routes via RTK Query directly.
-- **Fix Plan:** Unify on one role-checked login path with clean single cookie emission compatible with Render HTTPS (`SameSite=None; Secure`) and localhost HTTP (`SameSite=Lax; Secure=false; Domain=`).
+- **Evidence:** Direct backend `POST /api/auth/owner/login` on HTTP localhost emitted `setCookieCount: 1` (`SameSite=lax`). The Next.js login proxy `Set-Cookie.split(',')` path is bypassed by the login forms and remains code-level suspected.
+- **Fix Plan:** Unify on one role-checked login path emitting a single cookie compatible with Render HTTPS (`SameSite=None; Secure`) and localhost HTTP (`SameSite=Lax; Secure=false; Domain=`).
 
 #### `BUG-018` — Orphaned Cloudinary Assets on PG Delete
-- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting mock/staging Cloudinary runtime repro)*
+- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(dummy Cloudinary keys used in QA)*
 - **Location:** `backend/src/main/java/com/studentpg/modules/pg/service/PGService.java:745-770`, `backend/src/main/java/com/studentpg/modules/admin/service/AdminService.java:861-876`
-- **Root Cause & Evidence:** Neither `deletePG` implementation invokes `cloudinaryService.deleteImage(...)`.
-- **Fix Plan:** Delete attached Cloudinary assets on PG deletion (logging failures for retry cleanup).
+- **Fix Plan:** Invoke `cloudinaryService.deleteImage(...)` on PG deletion (logging failures for retry cleanup).
 
 #### `BUG-020` — Hardcoded Fake KPIs & Fallbacks in Admin Dashboard
-- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting authenticated `/admin` runtime repro — unauthenticated browser session client-redirected to `/admin/login`)*
+- **Severity:** P1 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/components/admin/AdminDashboardView.tsx:197,216,235,254`, `frontend/src/app/admin/page.tsx:38-39,183`
-- **Root Cause & Evidence:** Hardcodes `"12% from last month"`, `"8% from last month"`, `"15% from last month"`, `"5 new today"`, and fallbacks `?? 12`, `?? 5`, `?? 1243`.
-- **Fix Plan:** Render genuine backend values only or hide delta badges until real trend deltas exist.
+- **Evidence (`admin_logged_in_1440.png` + `phase2_auth_browser_report.json`):** Real counts (`5` PGs, `3` Owners, `0` Students, `1` Pending) rendered alongside hardcoded fake deltas: `↑ 12% from last month`, `↑ 8% from last month`, `↑ 15% from last month`, `↑ 5 new today`.
+- **Fix Plan:** Render genuine backend values only or hide delta badges until real trend deltas are calculated.
 
 #### `BUG-021` — Search Keyword Drops Structured Filters & Hardcodes `sortBy=rent`
-- **Severity:** P1 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting live MongoDB dataset runtime repro)*
+- **Severity:** P1 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/app/(public)/search/page.tsx:49,68-72`, `backend/src/main/java/com/studentpg/modules/search/service/SearchService.java:32-63`
-- **Root Cause & Evidence:** Line `49` always sends `sortBy: 'rent'`; lines `68-72` route keyword searches exclusively to `/api/search` (ignoring `city`/`gender`/`maxRent`/amenities).
+- **Evidence (`phase2_runtime_api_report.json`):** `GET /api/search?q=Bhopal&gender=FEMALE&maxRent=5000` returned `["QA Verified Sunrise Boys PG (MALE, 8000)", "QA Zero Image PG (MALE, 5500)", "QA LEAK Unverified Owner PG (FEMALE, 6000)"]`, ignoring both `gender` and `maxRent`.
 - **Fix Plan:** Combine keyword + structured filters + allowed sort keys in one backend query path.
 
 ---
@@ -219,56 +240,65 @@ Per founder instruction:
 #### `BUG-022` — Blocking Synchronous TTL Index Creation in `ContactController.@PostConstruct`
 - **Severity:** P2 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `backend/src/main/java/com/studentpg/modules/app/controller/ContactController.java:77-108`
-- **Root Cause & Evidence:** Phase 0 Boot Probe 2 hung `66.758s` on two synchronous 30s MongoDB `createIndex` timeouts on startup.
+- **Evidence:** Boot Probe 2 hung `66.758s` on two synchronous 30s MongoDB `createIndex` timeouts on startup.
 - **Fix Plan:** Move TTL index management out of synchronous `@PostConstruct` startup hooks.
 
 #### `BUG-023` — `AdminLogoutButton` Redirects Admins to `/owner/login`
-- **Severity:** P2 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting authenticated admin logout runtime repro)*
+- **Severity:** P2 | **Evidence:** `CODE` | **Status:** SUSPECTED *(QA script did not open header dropdown before clicking Logout; `adminLogoutFinalUrl` remained `/admin`)*
 - **Location:** `frontend/src/features/auth/components/AdminLogoutButton.tsx:35`
 - **Fix Plan:** Redirect to `ROUTES.ADMIN.LOGIN` and reset RTK Query state.
 
 #### `BUG-024` — Multi-Step PG Wizards Skip Validation & `edit-pg` Defaults `roomType` to `'Single Sharing'`
-- **Severity:** P2 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting authenticated owner runtime repro)*
+- **Severity:** P2 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/app/owner/add-pg/page.tsx:142-149`, `frontend/src/app/owner/edit-pg/[id]/page.tsx:123,372-378`
+- **Evidence (`phase2_auth_browser_report.json`):** As `qa-verified@example.local`, clicking Next on an empty Step 1 of `/owner/add-pg` advanced straight to **`2. Amenities`** (`advancedPastStep1Empty: true`).
 - **Fix Plan:** Enforce per-step validation and canonical backend enum values.
 
 #### `BUG-025` — `OwnerHeader` Shows `"Pending Verification"` for `NOT_VERIFIED` & `REJECTED`
-- **Severity:** P2 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting authenticated owner runtime repro)*
+- **Severity:** P2 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/components/owner/OwnerHeader.tsx:118-122`
+- **Evidence (`phase2_auth_browser_report.json`):** `ownerHeaderUnverified.showsPendingVerification: true` for `NOT_VERIFIED` owner `qa-unverified@example.local`.
 - **Fix Plan:** Render accurate badge/status text for every `VerificationStatus`.
 
-#### `BUG-026` — `AdminDashboardView` Invalid `lg:col-span-7.5`/`4.5`, Dead Time-Range Filter, 404 Preview Link & Missing Reject
-- **Severity:** P2 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting authenticated `/admin` runtime repro)*
+#### `BUG-026` — `AdminDashboardView` Overlapping Bottom Panels, Dead Time-Range Filter, 404 Preview, Missing Reject & Truncation
+- **Severity:** P2 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/components/admin/AdminDashboardView.tsx:288-307,393,482-488,519`
-- **Fix Plan:** Use valid Tailwind grid spans (`7`/`5`), connect range filter to backend, add admin preview modal for `PENDING` PGs, and add inline Reject.
+- **Evidence (`admin_logged_in_1440.png` + `phase2_auth_browser_report.json`):**
+  - `Pending Approvals` and `Top Localities` collapsed into narrow overlapping columns (`col75GridColumn: "auto"`, `col45GridColumn: "auto"`).
+  - Time-range dropdown fired `0` requests (`timeRangeRequestsFired: 0`).
+  - Pending `"View"` link pointed to `/pg/660000000000000000000003` (renders `404 ERROR`).
+  - No Reject button in overview (`hasRejectInOverview: false`).
+  - Donut chart legend truncated `"Approved"` to **`"Appro... 4 (80%)"`**.
+- **Fix Plan:** Replace invalid `lg:col-span-7.5`/`4.5` with `7`/`5`, connect range filter, add admin preview modal for `PENDING` PGs, add inline Reject, and widen legend layout.
 
 #### `BUG-027` — N+1 Query & Full-Collection Scan in `AdminService.getDashboardOverview()`
-- **Severity:** P2 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting load/DB profiling with Docker MongoDB)*
+- **Severity:** P2 | **Evidence:** `CODE` | **Status:** SUSPECTED *(not load-profiled)*
 - **Location:** `backend/src/main/java/com/studentpg/modules/admin/service/AdminService.java:692,756-762`
 - **Fix Plan:** Replace `findAll()` + loop `findById()` with MongoDB aggregation and `findAllById()`.
 
 #### `BUG-028` — Missing `DELETE /api/notifications/[id]` Proxy & Error Swallowing on `PATCH .../read`
-- **Severity:** P2 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting authenticated owner runtime repro)*
+- **Severity:** P2 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/features/notification/api/notificationApi.ts:71-84`, `frontend/src/app/api/notifications/[id]/read/route.ts:46-53`
+- **Evidence (`phase2_runtime_api_report.json`):** `DELETE /api/notifications/dummy-id` proxy returned **`404`**.
 - **Fix Plan:** Add `DELETE` proxy handler (or standardize direct API path) and propagate real HTTP status codes.
 
 #### `BUG-029` — Saved / Wishlist Feature Incomplete (`?saved=true` Ignored & Ephemeral Heart State)
 - **Severity:** P2 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/components/layout/BottomNav.tsx:39-42`, `frontend/src/app/(public)/search/page.tsx:21-44`, `frontend/src/components/pg/PGCard.tsx:18,84-95`
-- **Steps to Reproduce:** Open `http://127.0.0.1:3000/search?saved=true` in isolated Chromium.
-- **Root Cause & Evidence:** Runtime check returned `hasSavedHeading: false` and rendered the standard search view (`PG listings are temporarily unavailable` offline state), ignoring `?saved=true`. In code, `PGCard.tsx:18` also holds `isLiked` in ephemeral `useState(false)`.
-- **Fix Plan:** Implement persistent wishlist filtering for `?saved=true` or remove the Saved nav link until v1.1.
+- **Evidence:** `/search?saved=true` returned `hasSavedHeading: false` and rendered the standard search view. `PGCard.tsx:18` stores `isLiked` in ephemeral `useState(false)`.
+- **Fix Plan:** Implement persistent wishlist filtering for `?saved=true` or hide the Saved link until v1.1.
 
 #### `BUG-030` — Five Admin Sidebar Views Are Static Placeholder Cards
-- **Severity:** P2 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting authenticated `/admin` runtime repro)*
+- **Severity:** P2 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED** *(Students tab runtime-verified; 4 others code-verified)*
 - **Location:** `frontend/src/app/admin/page.tsx:173-286`
+- **Evidence (`phase2_auth_browser_report.json`):** Clicking `Students` rendered static card: `"Student Directory & Inquiries — Active students browsing PGs across Bhopal (0 students recorded). Direct student account management module is active."` (`Reports`, `Enquiries`, `Users`, `Settings` are static placeholders in code).
 - **Fix Plan:** Hide unbuilt tabs for v1 or implement real API-backed views.
 
 #### `BUG-031` — Production Vulnerability Advisories (`zod`, `postcss` in `next`, `semver`)
 - **Severity:** P2 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/package.json`, `frontend/package-lock.json`
-- **Root Cause & Evidence:** `npm audit --omit=dev` exited `1` reporting `4 vulnerabilities (2 moderate, 2 high)`: `postcss <=8.5.22` (high, nested in `next@15.5.29`), `semver 7.0.0 - 7.8.5` (moderate), `zod <4.6.6` (high).
-- **Fix Plan:** Patch `semver` safely; evaluate server-side bounds mitigation for `zod` (keeping 3.x lock) and Next `15.x` patch releases.
+- **Evidence:** `npm audit --omit=dev` exited `1` reporting `4 vulnerabilities (2 moderate, 2 high)`: `postcss <=8.5.22` (high, nested in `next`), `semver 7.0.0 - 7.8.5` (moderate), `zod <4.6.6` (high).
+- **Fix Plan:** Patch `semver` safely; enforce server-side bounds mitigation for `zod` (keeping 3.x lock) and monitor Next `15.x` patch releases.
 
 #### `BUG-032` — Deployment Config Mismatches (`nginx.conf`, `Dockerfile`, `docker-compose.yml`)
 - **Severity:** P2 | **Evidence:** `CODE` | **Status:** SUSPECTED *(container stack not booted)*
@@ -276,64 +306,76 @@ Per founder instruction:
 - **Fix Plan:** Align CSP `connect-src` to `https://api.studentpg.in`, fix missing `application-prod.properties` / JDK version parity, and add `JWT_SECRET` to `docker-compose.yml`.
 
 #### `BUG-039` — Homepage Mobile `320px` Hero Clips Student Image, Placeholder & `Filters` Pill
-- **Severity:** P2 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED** *(NEW in isolated Chromium screenshot check)*
-- **Location:** `frontend/src/components/home/MarketplaceHero.tsx` (rendered on `/`)
-- **Steps to Reproduce:** Open `http://127.0.0.1:3000/` at `320x667` mobile viewport in isolated Chromium.
-- **Root Cause & Evidence:** Screenshot `home_320x667.png` shows the right-side hero student image clipped at the container edge, search input placeholder truncated (`"Search locality, area or landm"`), and the third pill button (`"Filters"`) clipped to `"Filt"`. (`documentElement.scrollWidth` remained `320` due to container overflow clipping rather than horizontal page scroll.)
-- **Fix Plan:** Hide/stack the hero photo cleanly below `sm:` and enable `flex-wrap` / compact labels on quick-filter pills and shorter placeholder on `320px`.
+- **Severity:** P2 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
+- **Location:** `frontend/src/components/home/MarketplaceHero.tsx`
+- **Evidence:** `home_320x667.png` shows the right-side hero student image clipped at the container edge, search input placeholder truncated (`"Search locality, area or landm"`), and `"Filters"` clipped to `"Filt"`.
+- **Fix Plan:** Hide/stack hero image below `sm:`, enable `flex-wrap` / compact labels on quick-filter pills, and shorten placeholder on `320px`.
+
+#### `BUG-040` — `/admin` Calls Owner-Only Notifications Endpoint (`403`) & Shows Hardcoded Bell Badge `5`
+- **Severity:** P2 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED** *(NEW in authenticated Admin browser QA)*
+- **Location:** `frontend/src/app/admin/page.tsx:13,34,39,66`
+- **Evidence (`admin_logged_in_1440.png` + `phase2_auth_browser_report.json`):** Every `/admin` load fires `GET http://localhost:8080/api/notifications/unread-count`, which fails with HTTP **`403`** for `ROLE_ADMIN`. Line `39` (`const unreadCount = unreadNotifications?.count ?? 5;`) then renders a hardcoded red **`5`** badge on the admin bell icon.
+- **Fix Plan:** Do not call owner-only `/api/notifications/unread-count` from `/admin` (or add a dedicated admin unread endpoint) and never fall back to `?? 5`.
 
 ---
 
 ### P3 — Polish, Dead Code & Trust Copy
 
-#### `BUG-019` — Unused Dead Component `SupportContactCard` Contains Fake Submit Stub *(Reclassified)*
+#### `BUG-019` — Unused Dead Component `SupportContactCard` Contains Fake Submit Stub
 - **Severity:** P3 | **Evidence:** `CODE` | **Status:** SUSPECTED *(runtime confirmed NOT rendered on `/support`)*
 - **Location:** `frontend/src/features/support/components/SupportContactCard.tsx:6-12`
-- **Root Cause & Evidence:** Isolated Chromium screenshot `support_after_submit.png` and repo-wide search confirmed `SupportContactCard` is **never imported anywhere** and `/support` renders quick-help cards linking to `/contact` instead. Still, keeping a fake `setSubmitted(true)` stub risks accidental future exposure.
-- **Fix Plan:** Add to deletion candidates list (requiring founder approval) or replace if a real helpdesk ticket API is scoped.
+- **Evidence:** `support_after_submit.png` and repo-wide search confirmed `SupportContactCard` is never imported anywhere.
+- **Fix Plan:** Include in founder-approved deletion candidates list.
 
 #### `BUG-033` — `PGCard` Shows `1/0` Counter When Listing Has Zero Images
-- **Severity:** P3 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting live 0-image PG card runtime repro)*
+- **Severity:** P3 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/components/pg/PGCard.tsx:97-104`
+- **Evidence (`student_search_1440.png` + `phase2_auth_browser_report.json`):** `QA Zero Image PG` (`images=[]`) visibly displays **`1/0`** badge (`hasZeroImageCounter1Of0: true`).
 - **Fix Plan:** Hide counter button when `images.length === 0`.
 
 #### `BUG-034` — `PGDetailsView` Hardcodes `"24x7 Security"` Always Available
-- **Severity:** P3 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting live PG detail page runtime repro)*
+- **Severity:** P3 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/components/pg/PGDetailsView.tsx:182-185`
+- **Evidence (`phase2_auth_browser_report.json`):** On `QA Verified Sunrise Boys PG` with `powerBackup=false`, UI rendered **`24x7 Security`** (`has24x7Security: true`, `hasPowerBackupLabel: false`).
 - **Fix Plan:** Render strictly persisted DB amenity flags.
 
 #### `BUG-035` — Unverified Marketing Claims Rendered Across Public & Auth Pages
 - **Severity:** P3 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
-- **Location:** `frontend/src/components/home/MarketplaceHero.tsx:100`, `frontend/src/app/(auth)/owner/login/page.tsx:73-74`, plus code occurrences in `frontend/src/app/(auth)/owner/register/page.tsx:66-67`, `frontend/src/app/(public)/about/page.tsx:25,31`, and `frontend/src/app/page.tsx:17`
-- **Root Cause & Evidence:** Isolated Chromium screenshots confirmed `"Trusted by 50,000+ Students"` on `/` (`home_1440x900.png`, `home_320x667.png`) and `50K+ Happy Students`, `10K+ Verified PGs`, `100+ Areas Covered`, `24/7 Helpline Active` on `/owner/login` (`owner_login_1440.png`).
+- **Location:** `frontend/src/components/home/MarketplaceHero.tsx:100`, `frontend/src/app/(auth)/owner/login/page.tsx:73-74`, `frontend/src/app/(auth)/owner/register/page.tsx:66-67`, `frontend/src/app/(public)/about/page.tsx:25,31`, `frontend/src/app/page.tsx:17`
+- **Evidence:** Screenshots confirmed `"Trusted by 50,000+ Students"` on `/` (`home_1440x900.png`, `home_320x667.png`) and `50K+ Happy Students`, `10K+ Verified PGs`, `100+ Areas Covered`, `24/7 Helpline Active` on `/owner/login` (`owner_login_1440.png`).
 - **Fix Plan:** Replace with factual Bhopal v1 copy or real DB counts.
 
 #### `BUG-036` — Browser `alert()` Used on Owner Dashboard Delete Failure
-- **Severity:** P3 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting authenticated owner runtime repro)*
+- **Severity:** P3 | **Evidence:** `CODE` | **Status:** SUSPECTED *(delete failure alert not triggered in QA script)*
 - **Location:** `frontend/src/app/owner/dashboard/page.tsx:67,71`
 - **Fix Plan:** Replace native `alert()` with inline dismissible error state.
 
 #### `BUG-037` — Duplicate Unused Next.js Mail/Admin Proxy Routes & Stray Repo Artifacts
 - **Severity:** P3 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting founder deletion approval)*
 - **Location:** `docs/PROJECT_AUDIT.md` Section 6.
-- **Fix Plan:** Review & approve deletion candidates before Phase 4 cleanup.
+- **Fix Plan:** Delete approved items cleanly during Phase 4.
 
 #### `BUG-038` — `backendClient` Overwrites Specific `401`/`403` JSON Messages
-- **Severity:** P3 | **Evidence:** `CODE` | **Status:** SUSPECTED *(awaiting live backend auth runtime repro)*
+- **Severity:** P3 | **Evidence:** `RUNTIME` | **Status:** **CONFIRMED**
 - **Location:** `frontend/src/api/backendClient.ts:299-314`
+- **Evidence (`phase2_runtime_api_report.json`):** Direct backend `401` returned `{"success":false,"status":401,"message":"Authentication required"}`, while Next.js proxy `401` overwrote it to `{"status":401,"message":"Your session has expired. Please log in again."}`.
 - **Fix Plan:** Preserve sanitized backend error messages where safe.
 
 ---
 
-## 5. `Not Verified` Items (Blocked by Unreachable Docker MongoDB Pipe)
+## 5. Additional Minor Runtime Observations
 
-The following items could **not** be tested end-to-end because `open //./pipe/dockerDesktopLinuxEngine` failed (`0` Docker/Mongo processes, port `27017` closed):
+1. **Owner login default redirect:** Both `qa-unverified@example.local` and `qa-verified@example.local` landed on `/owner/profile` instead of `/owner/dashboard` after login (`ownerUnverifiedLogin.url`, `ownerVerifiedDashboard.url`). Confirm desired post-login route during Phase 4.
+2. **Backend `GET /api/student/pgs/{pendingId}` empty `200`:** Returning `200` with empty body for a `PENDING` PG should return `404` alongside `BUG-004`.
+3. **Donut legend truncation:** Captured under `BUG-026` (`"Appro... 4 (80%)"` at `1440px` in `admin_logged_in_1440.png`).
+4. **Forgot-password normalization:** `forgotPasswordUppercaseStatus: 200` returned `"Please wait before requesting another code."`, confirming case normalization works on that endpoint (unlike other `OwnerService` `findByEmail()` calls).
 
-1. **Backend `88/88` Confirmation:** Currently **85/88** (`ContactControllerAtomicityTest` has 3 `Connection refused: 127.0.0.1:27017` errors).
-2. **Isolated Full-Stack QA with Fake Local Data (Student, Owner, Admin):**
-   - Local Spring Boot boot with dummy local MongoDB URI + mock SMTP/Brevo sink + mock Cloudinary config (zero live emails / zero prod uploads).
-   - Student flows with populated DB PGs: featured listings, search/filter/sort/pagination, nearby search, PG detail gallery/pricing/`404` on unverified/pending PGs, Contact/Report Issue CAPTCHA submit.
-   - Owner flows: registration/OTP/resend/forgot/reset password, login/logout/session persistence, `tokenVersion` revocation, pre-KYC & post-KYC Add PG, Edit PG, Delete PG, Settings/Profile/Avatar/KYC upload, Notifications.
-   - Admin flows: login/logout, role isolation (`OWNER` vs `ADMIN`), PG Listings/Approvals table, Approve/Reject/Delete, KYC queue + authenticated document streaming + cache eviction.
-3. **Interactive Edge Cases on Live Forms:** Double-click submit on API-connected forms, hard refresh mid-OTP/mid-wizard, 3G slow-network throttling, expired/tampered JWT cookie against live backend.
-4. **Live Third-Party Integrations:** Real Brevo email delivery and Cloudinary upload/authenticated KYC streaming (deferred to isolated staging test).
+---
+
+## 6. Remaining `Not Verified` Items
+
+1. **Real Brevo SMTP/API & Cloudinary Staging Verification:** Deferred to isolated staging test (Phase 2 used local mock Brevo sink and dummy Cloudinary keys).
+2. **`docker compose up` Container Stack (`BUG-032`):** Docker Desktop pipe unreachable on this workstation; portable MongoDB `7.0.50` used instead.
+3. **`AdminLogoutButton` UI Click (`BUG-023`):** QA script did not open the header dropdown before clicking Logout (`adminLogoutFinalUrl` stayed `/admin`).
+4. **Next.js Login Proxy Cookie Split (`BUG-017`):** Forms currently call backend directly; proxy `Set-Cookie.split(',')` path unexercised at runtime.
+5. **Interactive Stress Cases:** Real file upload multipart flows (blocked by `BUG-015`/`016`), 3G throttling, and double-click form submit on API-connected forms.
