@@ -10,24 +10,13 @@ import { SERVER_BACKEND_API_URL } from '@/constants/config';
 const BACKEND_URL = SERVER_BACKEND_API_URL;
 const NORMALIZED_BACKEND_URL = BACKEND_URL.replace(/\/+$/, '');
 
-let lastSetCookieHeader: string | null = null;
+function extractSetCookies(response: Response): string[] {
+  if (typeof response.headers?.getSetCookie === 'function') {
+    return response.headers.getSetCookie().filter(Boolean);
+  }
 
-function captureSetCookieHeader(response: Response) {
-  const setCookieHeader =
-    typeof response.headers?.getSetCookie === 'function'
-      ? response.headers.getSetCookie().join(', ')
-      : response.headers.get('set-cookie');
-
-  lastSetCookieHeader = setCookieHeader ?? null;
-  return lastSetCookieHeader;
-}
-
-export function getLastSetCookieHeader(): string | null {
-  return lastSetCookieHeader;
-}
-
-export function clearLastSetCookieHeader() {
-  lastSetCookieHeader = null;
+  const fallback = response.headers.get('set-cookie');
+  return fallback ? [fallback] : [];
 }
 
 /* =========================================================
@@ -37,7 +26,7 @@ export function clearLastSetCookieHeader() {
 interface RequestOptions extends RequestInit {
   token?: string;
   isMultipart?: boolean;
-  onSetCookie?: (value: string | null) => void;
+  onSetCookies?: (values: string[]) => void;
   next?: { revalidate?: number; tags?: string[] };
 }
 
@@ -276,7 +265,7 @@ export const backendClient = {
 
     try {
 
-      const { onSetCookie, ...fetchOptions } = options;
+      const { onSetCookies, ...fetchOptions } = options;
       const fetchInit: RequestInit = {
         ...fetchOptions,
         headers,
@@ -289,8 +278,9 @@ export const backendClient = {
       }
       const response = await fetch(url, fetchInit);
 
-      const setCookieHeader = captureSetCookieHeader(response);
-      onSetCookie?.(setCookieHeader);
+      if (onSetCookies) {
+        onSetCookies(extractSetCookies(response));
+      }
 
       /*
        * Authentication failures
@@ -407,14 +397,14 @@ export const backendClient = {
   async postWithSetCookie<T>(
     endpoint: string,
     body?: unknown,
-  ): Promise<{ data: T; setCookie: string | null }> {
-    let setCookie: string | null = null;
+  ): Promise<{ data: T; setCookies: string[] }> {
+    let setCookies: string[] = [];
     const data = await this.post<T>(endpoint, body, {
-      onSetCookie: (value) => {
-        setCookie = value;
+      onSetCookies: (values) => {
+        setCookies = values;
       },
     });
-    return { data, setCookie };
+    return { data, setCookies };
   },
 
 

@@ -2,30 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { backendClient } from '@/api/backendClient';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
 import { readJsonObject } from '@/api/readJsonObject';
-import { setAuthCookie } from '@/auth/cookies';
+import {
+  AUTH_COOKIE_NAME,
+  extractCookieValue,
+  getAuthCookieOptions,
+} from '@/auth/cookies';
 import { BaseLoginResponse } from '@/types/api.types';
-
-function parseAccessTokenFromCookieHeader(setCookieHeader: string | null) {
-  if (!setCookieHeader) {
-    return null;
-  }
-
-  const cookieParts = setCookieHeader
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean);
-
-  const accessCookie = cookieParts.find((part) => part.startsWith('access_token='));
-  if (!accessCookie) {
-    return null;
-  }
-
-  const [, rawValue = ''] = accessCookie.split('=');
-  return rawValue.split(';')[0] ?? null;
-}
 
 /**
  * Handles the administrative access pipeline.
+ * Emits a single clean HttpOnly cookie only after ADMIN role verification passes.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -37,16 +23,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { data: responseData, setCookie: setCookieHeader } = await backendClient.postWithSetCookie<BaseLoginResponse>(
-      BACKEND_ENDPOINTS.AUTH.LOGIN,
-      body
-    );
+    const { data: responseData, setCookies } =
+      await backendClient.postWithSetCookie<BaseLoginResponse>(
+        BACKEND_ENDPOINTS.AUTH.LOGIN,
+        body
+      );
 
-    const accessToken = parseAccessTokenFromCookieHeader(setCookieHeader);
+    const accessToken = extractCookieValue(setCookies, AUTH_COOKIE_NAME);
 
     if (!accessToken) {
       return NextResponse.json(
-        { status: 400, message: responseData.message || 'Invalid administrative login criteria.' },
+        {
+          status: 400,
+          message: responseData.message || 'Invalid administrative login criteria.',
+        },
         { status: 400 }
       );
     }
@@ -58,25 +48,29 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await setAuthCookie(accessToken);
-
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         message: 'Administrative session established.',
         role: 'ADMIN',
         email: responseData.email,
       },
-      {
-        status: 200,
-        headers: setCookieHeader
-          ? { 'set-cookie': setCookieHeader }
-          : undefined,
-      }
+      { status: 200 }
     );
+
+    response.cookies.set({
+      name: AUTH_COOKIE_NAME,
+      value: accessToken,
+      ...getAuthCookieOptions(),
+    });
+
+    return response;
   } catch (error: unknown) {
     const err = error as { status?: number; message?: string };
     return NextResponse.json(
-      { status: err.status || 500, message: err.message || 'Administrative gateway unreachable.' },
+      {
+        status: err.status || 500,
+        message: err.message || 'Administrative gateway unreachable.',
+      },
       { status: err.status || 500 }
     );
   }

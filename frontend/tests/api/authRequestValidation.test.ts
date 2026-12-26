@@ -8,9 +8,13 @@ vi.mock('@/api/backendClient', () => ({
   },
 }));
 
-vi.mock('@/auth/cookies', () => ({
-  setAuthCookie: vi.fn(),
-}));
+vi.mock('@/auth/cookies', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/auth/cookies')>();
+  return {
+    ...actual,
+    setAuthCookie: vi.fn(),
+  };
+});
 
 import { backendClient } from '@/api/backendClient';
 import { POST as adminLogin } from '../../src/app/api/auth/admin/login/route';
