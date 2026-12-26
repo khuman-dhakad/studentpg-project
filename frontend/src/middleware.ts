@@ -8,7 +8,7 @@ const LOGIN_ROUTES = {
   admin: '/admin/login',
 } as const;
 
-const SESSION_COOKIE_NAME = 'access_token';
+const SESSION_COOKIE_NAME = process.env.AUTH_COOKIE_NAME || 'access_token';
 
 function getLoginRoute(pathname: string) {
   return pathname.startsWith('/admin')
@@ -16,7 +16,7 @@ function getLoginRoute(pathname: string) {
     : LOGIN_ROUTES.owner;
 }
 
-export async  function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   const isProtectedRoute = PROTECTED_PREFIXES.some(

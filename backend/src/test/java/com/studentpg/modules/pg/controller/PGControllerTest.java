@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 @Import(com.studentpg.common.exception.GlobalExceptionHandler.class)
 @TestPropertySource(properties = {
-        "jwt.secret=test-secret-key-that-is-at-least-32-bytes-long",
+        "jwt.secret=test-secret-key-for-hs512-unit-tests-that-is-at-least-64-bytes-long-2026",
         "jwt.expiration=3600000"
 })
 class PGControllerTest {

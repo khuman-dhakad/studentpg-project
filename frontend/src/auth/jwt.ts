@@ -10,6 +10,9 @@ export interface DecodedJWTPayload extends JWTPayload {
  * This secret must be the same secret used by the backend
  * to sign the JWT.
  */
+const JWT_ALGORITHM = 'HS512' as const;
+const MIN_HS512_SECRET_BYTES = 64;
+
 function getJwtSecret(): Uint8Array {
   const secret = process.env.JWT_SECRET;
 
@@ -19,7 +22,15 @@ function getJwtSecret(): Uint8Array {
     );
   }
 
-  return new TextEncoder().encode(secret);
+  const secretBytes = new TextEncoder().encode(secret);
+
+  if (secretBytes.length < MIN_HS512_SECRET_BYTES) {
+    throw new Error(
+      `JWT_SECRET must be at least ${MIN_HS512_SECRET_BYTES} bytes long for ${JWT_ALGORITHM}.`
+    );
+  }
+
+  return secretBytes;
 }
 
 /**
@@ -48,7 +59,7 @@ export async function decodeAndVerifyTokenLifecycle(
       token,
       getJwtSecret(),
       {
-        algorithms: ['HS256'],
+        algorithms: [JWT_ALGORITHM],
       }
     );
 
