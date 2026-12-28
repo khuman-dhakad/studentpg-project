@@ -1,11 +1,15 @@
 package com.studentpg.modules.pg.service;
 
 import com.studentpg.common.exception.ResourceNotFoundException;
+import com.studentpg.common.util.AadhaarUtils;
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import com.studentpg.modules.owner.entity.Owner;
+import com.studentpg.modules.owner.entity.VerificationStatus;
 import com.studentpg.modules.owner.repository.OwnerRepository;
 import com.studentpg.modules.pg.entity.PG;
 import com.studentpg.modules.pg.entity.PGImage;
+import com.studentpg.modules.pg.entity.PropertyType;
+import com.studentpg.modules.pg.entity.RoomPriceEntry;
 import com.studentpg.modules.pg.repository.PGRepository;
 import org.springframework.data.mongodb.core.geo.GeoJsonPoint;
 import org.springframework.cache.annotation.CacheEvict;
@@ -134,6 +138,12 @@ public class PGService {
         pg.setId(null);
 
         normalizeAndValidateLocation(pg);
+        normalizeAndValidatePropertyAndPricing(pg);
+        applyWriteOnlyOnboardingFields(owner, pg);
+
+        // Owners can never self-promote listings in V1
+        pg.setFeatured(false);
+        pg.setFeaturedUntil(null);
 
         /*
          * NEW PG ALWAYS REQUIRES APPROVAL
@@ -275,6 +285,8 @@ if (!owner.isActive()) {
         }
 
 
+        normalizeAndValidatePropertyAndPricing(updatedPG);
+
         /*
          * ========================================================
          * STEP 1
@@ -329,6 +341,14 @@ if (!owner.isActive()) {
 
         existingPG.setCategory(
                 updatedPG.getCategory()
+        );
+
+        existingPG.setPropertyType(
+                updatedPG.getPropertyType()
+        );
+
+        existingPG.setRoomPricing(
+                updatedPG.getRoomPricing()
         );
 
 
@@ -463,6 +483,90 @@ if (!owner.isActive()) {
      * ============================================================
      */
 
+    private void normalizeAndValidatePropertyAndPricing(PG pg) {
+        if (pg.getPropertyType() == null) {
+            pg.setPropertyType(PropertyType.PG);
+        }
+
+        java.util.List<RoomPriceEntry> entries = pg.getRoomPricing();
+        if (entries != null && !entries.isEmpty()) {
+            java.util.Set<RoomType> seen = new java.util.HashSet<>();
+            java.math.BigDecimal minRent = null;
+            for (RoomPriceEntry entry : entries) {
+                if (entry == null || entry.getRoomType() == null) {
+                    throw new IllegalArgumentException("Each room pricing entry must specify a valid room type.");
+                }
+                if (entry.getRent() == null || entry.getRent().compareTo(java.math.BigDecimal.ZERO) <= 0) {
+                    throw new IllegalArgumentException("Room rent must be greater than zero.");
+                }
+                if (!seen.add(entry.getRoomType())) {
+                    throw new IllegalArgumentException("Duplicate room type in roomPricing: " + entry.getRoomType());
+                }
+                if (minRent == null || entry.getRent().compareTo(minRent) < 0) {
+                    minRent = entry.getRent();
+                }
+            }
+            if (minRent != null) {
+                pg.setRent(minRent);
+            }
+            if (pg.getRoomType() == null) {
+                pg.setRoomType(entries.get(0).getRoomType());
+            }
+        } else if (pg.getRent() == null || pg.getRent().compareTo(java.math.BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Rent or roomPricing must include at least one positive rent amount.");
+        }
+    }
+
+    private void applyWriteOnlyOnboardingFields(Owner owner, PG pg) {
+        String contactPhone = pg.getContactPhone();
+        String confirmPhone = pg.getConfirmContactPhone();
+        String aadhaar = pg.getAadhaarNumber();
+
+        boolean ownerModified = false;
+
+        if ((contactPhone != null && !contactPhone.isBlank()) || (confirmPhone != null && !confirmPhone.isBlank())) {
+            String cleanPhone = contactPhone == null ? "" : contactPhone.replaceAll("\\D", "");
+            String cleanConfirm = confirmPhone == null ? "" : confirmPhone.replaceAll("\\D", "");
+            if (cleanPhone.length() == 12 && cleanPhone.startsWith("91")) {
+                cleanPhone = cleanPhone.substring(2);
+            }
+            if (cleanConfirm.length() == 12 && cleanConfirm.startsWith("91")) {
+                cleanConfirm = cleanConfirm.substring(2);
+            }
+            if (!cleanPhone.matches("^[6-9]\\d{9}$")) {
+                throw new IllegalArgumentException("Please enter a valid 10-digit Indian mobile number.");
+            }
+            if (!cleanPhone.equals(cleanConfirm)) {
+                throw new IllegalArgumentException("Contact number and confirm mobile number must match.");
+            }
+            owner.setPhone(cleanPhone);
+            if (owner.getWhatsappNumber() == null || owner.getWhatsappNumber().isBlank()) {
+                owner.setWhatsappNumber(cleanPhone);
+            }
+            ownerModified = true;
+        }
+
+        if (aadhaar != null && !aadhaar.isBlank()) {
+            if (!AadhaarUtils.isValid(aadhaar)) {
+                throw new IllegalArgumentException("Aadhaar number must contain exactly 12 digits.");
+            }
+            if (owner.getVerificationStatus() != VerificationStatus.VERIFIED) {
+                owner.setVerificationDocumentType("AADHAAR");
+                owner.setVerificationDocumentNumber(AadhaarUtils.mask(aadhaar));
+                ownerModified = true;
+            }
+        }
+
+        if (ownerModified) {
+            ownerRepository.save(owner);
+        }
+
+        // Never leave write-only onboarding fields populated on the PG object
+        pg.setContactPhone(null);
+        pg.setConfirmContactPhone(null);
+        pg.setAadhaarNumber(null);
+    }
+
     private void normalizeAndValidateLocation(PG pg) {
         if (pg == null) {
             return;
@@ -557,6 +661,24 @@ if (!owner.isActive()) {
                 !Objects.equals(
                         oldPG.getCategory(),
                         newPG.getCategory()
+                )
+        ) {
+            return true;
+        }
+
+        if (
+                !Objects.equals(
+                        oldPG.getPropertyType() == null ? PropertyType.PG : oldPG.getPropertyType(),
+                        newPG.getPropertyType() == null ? PropertyType.PG : newPG.getPropertyType()
+                )
+        ) {
+            return true;
+        }
+
+        if (
+                !Objects.equals(
+                        oldPG.getRoomPricing() == null ? java.util.List.of() : oldPG.getRoomPricing(),
+                        newPG.getRoomPricing() == null ? java.util.List.of() : newPG.getRoomPricing()
                 )
         ) {
             return true;

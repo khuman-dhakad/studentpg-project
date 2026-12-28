@@ -28,6 +28,15 @@ export interface PGImage {
 }
 
 
+export type PropertyType = 'PG' | 'ROOM' | 'FLAT';
+
+export type RoomTypeValue = 'SINGLE' | 'DOUBLE' | 'TRIPLE' | 'FOUR_SHARING';
+
+export interface RoomPriceEntry {
+  roomType: RoomTypeValue;
+  rent: number;
+}
+
 // =======================================================
 // PG
 // =======================================================
@@ -92,6 +101,14 @@ owner?: OwnerSummary | OwnerProfile | null;
   | 'FEMALE'
   | 'UNISEX';
   roomType: string;
+
+  propertyType?: PropertyType;
+
+  roomPricing?: RoomPriceEntry[];
+
+  isFeatured?: boolean;
+
+  featuredUntil?: string | null;
 
 
   // =====================================================

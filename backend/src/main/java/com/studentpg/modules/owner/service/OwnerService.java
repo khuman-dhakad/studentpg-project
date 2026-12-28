@@ -353,7 +353,11 @@ public class OwnerService {
 
                 owner.setVerificationLegalName(legalName);
                 owner.setVerificationDocumentType(documentType);
-                owner.setVerificationDocumentNumber(documentNumber);
+                owner.setVerificationDocumentNumber(
+                        "AADHAAR".equalsIgnoreCase(documentType)
+                                ? com.studentpg.common.util.AadhaarUtils.mask(documentNumber)
+                                : documentNumber
+                );
                 owner.setVerificationDocumentData(null);
                 owner.setVerificationDocumentContentType(contentType);
                 owner.setVerificationDocumentFilename(document.getOriginalFilename() == null

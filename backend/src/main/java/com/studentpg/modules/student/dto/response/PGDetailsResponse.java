@@ -1,9 +1,12 @@
 package com.studentpg.modules.student.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.studentpg.modules.pg.entity.ApprovalStatus;
 import com.studentpg.modules.pg.entity.Category;
 import com.studentpg.modules.pg.entity.Gender;
 import com.studentpg.modules.pg.entity.PGImage;
+import com.studentpg.modules.pg.entity.PropertyType;
+import com.studentpg.modules.pg.entity.RoomPriceEntry;
 import com.studentpg.modules.pg.entity.RoomType;
 
 import java.math.BigDecimal;
@@ -29,6 +32,11 @@ public class PGDetailsResponse {
     private String noticePeriod;
     private Gender gender;
     private RoomType roomType;
+    private PropertyType propertyType = PropertyType.PG;
+    private List<RoomPriceEntry> roomPricing = new ArrayList<>();
+    @JsonProperty("isFeatured")
+    private boolean isFeatured = false;
+    private Instant featuredUntil;
     private boolean foodAvailable;
     private boolean wifiAvailable;
     private boolean parkingAvailable;
@@ -285,5 +293,37 @@ public class PGDetailsResponse {
 
     public void setImages(List<PGImage> images) {
         this.images = images == null ? new ArrayList<>() : new ArrayList<>(images);
+    }
+
+    public PropertyType getPropertyType() {
+        return propertyType;
+    }
+
+    public void setPropertyType(PropertyType propertyType) {
+        this.propertyType = propertyType;
+    }
+
+    public List<RoomPriceEntry> getRoomPricing() {
+        return roomPricing;
+    }
+
+    public void setRoomPricing(List<RoomPriceEntry> roomPricing) {
+        this.roomPricing = roomPricing == null ? new ArrayList<>() : new ArrayList<>(roomPricing);
+    }
+
+    public boolean isFeatured() {
+        return isFeatured;
+    }
+
+    public void setFeatured(boolean featured) {
+        this.isFeatured = featured;
+    }
+
+    public Instant getFeaturedUntil() {
+        return featuredUntil;
+    }
+
+    public void setFeaturedUntil(Instant featuredUntil) {
+        this.featuredUntil = featuredUntil;
     }
 }

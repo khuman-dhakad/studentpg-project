@@ -176,10 +176,13 @@ public class AdminService {
 
             private OwnerVerificationAdminResponse toOwnerVerificationResponse(Owner owner) {
         String secureDocumentUrl = "/api/admin/owner-verifications/" + owner.getId() + "/document";
+        String displayedDocumentNumber = "AADHAAR".equalsIgnoreCase(owner.getVerificationDocumentType())
+                ? com.studentpg.common.util.AadhaarUtils.mask(owner.getVerificationDocumentNumber())
+                : owner.getVerificationDocumentNumber();
         return new OwnerVerificationAdminResponse(
                 owner.getId(), owner.getName(), owner.getEmail(), owner.getPhone(),
                 owner.getVerificationLegalName(), owner.getVerificationDocumentType(),
-                owner.getVerificationDocumentNumber(), secureDocumentUrl,
+                displayedDocumentNumber, secureDocumentUrl,
                 owner.getVerificationStatus(), owner.getVerificationSubmittedAt(),
                 owner.getVerificationReviewedAt(), owner.getVerificationReviewedBy(),
                 owner.getVerificationRejectionReason());

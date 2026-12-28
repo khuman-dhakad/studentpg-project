@@ -1,5 +1,6 @@
 package com.studentpg.modules.pg.entity;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.studentpg.modules.owner.entity.Owner;
 
 import org.springframework.data.annotation.Id;
@@ -12,6 +13,8 @@ import org.springframework.data.mongodb.core.index.GeoSpatialIndexed;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.index.TextIndexed;
 import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.mapping.Field;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 
 import java.util.ArrayList;
@@ -112,7 +115,37 @@ public class PG {
     @NotNull
     private Gender gender;
     @NotNull
-    private RoomType roomType; 
+    private RoomType roomType;
+
+    private PropertyType propertyType = PropertyType.PG;
+
+    @Valid
+    @Size(max = 4)
+    private List<RoomPriceEntry> roomPricing = new ArrayList<>();
+
+    /*
+     * Future monetization flags (schema-only in V1; no active payment UI)
+     */
+    @Field("isFeatured")
+    @JsonProperty("isFeatured")
+    private boolean isFeatured = false;
+
+    private Instant featuredUntil;
+
+    /*
+     * Write-only onboarding/verification inputs (never persisted on PG documents)
+     */
+    @Transient
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    private String contactPhone;
+
+    @Transient
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    private String confirmContactPhone;
+
+    @Transient
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    private String aadhaarNumber;
 
 
     /*
@@ -433,7 +466,63 @@ public void setGender(Gender gender) {
 
 public void setRoomType(RoomType roomType) {
     this.roomType = roomType;
-} 
+}
+
+    public PropertyType getPropertyType() {
+        return propertyType;
+    }
+
+    public void setPropertyType(PropertyType propertyType) {
+        this.propertyType = propertyType;
+    }
+
+    public List<RoomPriceEntry> getRoomPricing() {
+        return roomPricing;
+    }
+
+    public void setRoomPricing(List<RoomPriceEntry> roomPricing) {
+        this.roomPricing = roomPricing == null ? new ArrayList<>() : new ArrayList<>(roomPricing);
+    }
+
+    public boolean isFeatured() {
+        return isFeatured;
+    }
+
+    public void setFeatured(boolean featured) {
+        this.isFeatured = featured;
+    }
+
+    public Instant getFeaturedUntil() {
+        return featuredUntil;
+    }
+
+    public void setFeaturedUntil(Instant featuredUntil) {
+        this.featuredUntil = featuredUntil;
+    }
+
+    public String getContactPhone() {
+        return contactPhone;
+    }
+
+    public void setContactPhone(String contactPhone) {
+        this.contactPhone = contactPhone;
+    }
+
+    public String getConfirmContactPhone() {
+        return confirmContactPhone;
+    }
+
+    public void setConfirmContactPhone(String confirmContactPhone) {
+        this.confirmContactPhone = confirmContactPhone;
+    }
+
+    public String getAadhaarNumber() {
+        return aadhaarNumber;
+    }
+
+    public void setAadhaarNumber(String aadhaarNumber) {
+        this.aadhaarNumber = aadhaarNumber;
+    }
 
   
 

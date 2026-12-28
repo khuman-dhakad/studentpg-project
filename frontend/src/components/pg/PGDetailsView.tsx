@@ -162,25 +162,39 @@ export function PGDetailsView({ listing }: PGDetailsViewProps) {
 
   const displayedAmenities = allAmenities.filter((a) => a.available).slice(0, 5);
 
-  // 7. Room Types & Pricing Logic
-  const baseRent = typeof listing.rent === 'number' ? listing.rent : null;
-  const roomTypesData = baseRent === null ? [] : [
-    {
-      type: 'Single Room',
-      rent: Math.round(baseRent * 1.25),
-      image: rawImages[0]?.url,
-    },
-    {
-      type: listing.roomType ? `${listing.roomType} Sharing` : 'Double Sharing',
-      rent: baseRent,
-      image: rawImages[1]?.url,
-    },
-    {
-      type: 'Triple Sharing',
-      rent: Math.round(baseRent * 0.82),
-      image: rawImages[2]?.url,
-    },
-  ];
+  // 7. Room Types & Pricing Logic (genuine persisted database values only — no multipliers)
+  const roomTypeLabels: Record<string, string> = {
+    SINGLE: 'Single Room',
+    DOUBLE: 'Double Sharing',
+    TRIPLE: 'Triple Sharing',
+    FOUR_SHARING: 'Four Sharing',
+  };
+
+  const formatRoomType = (value?: string) => {
+    if (!value) return 'Room';
+    const key = value.toUpperCase();
+    return roomTypeLabels[key] || value.replace(/_/g, ' ');
+  };
+
+  const persistedPricing = Array.isArray(listing.roomPricing)
+    ? listing.roomPricing.filter((entry) => entry && typeof entry.rent === 'number' && entry.rent > 0)
+    : [];
+
+  const roomTypesData = persistedPricing.length > 0
+    ? persistedPricing.map((entry, idx) => ({
+        type: formatRoomType(entry.roomType),
+        rent: entry.rent,
+        image: rawImages[idx % Math.max(rawImages.length, 1)]?.url,
+      }))
+    : typeof listing.rent === 'number' && listing.rent > 0
+      ? [
+          {
+            type: formatRoomType(listing.roomType),
+            rent: listing.rent,
+            image: rawImages[0]?.url,
+          },
+        ]
+      : [];
 
   // Lightbox navigation
   const nextImage = useCallback(() => {

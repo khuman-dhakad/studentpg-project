@@ -27,6 +27,10 @@ public class PGPublicResponseMapper {
         response.setNoticePeriod(pg.getNoticePeriod());
         response.setGender(pg.getGender());
         response.setRoomType(pg.getRoomType());
+        response.setPropertyType(pg.getPropertyType());
+        response.setRoomPricing(pg.getRoomPricing());
+        response.setFeatured(pg.isFeatured());
+        response.setFeaturedUntil(pg.getFeaturedUntil());
         response.setFoodAvailable(pg.isFoodAvailable());
         response.setWifiAvailable(pg.isWifiAvailable());
         response.setParkingAvailable(pg.isParkingAvailable());
@@ -86,6 +90,10 @@ public class PGPublicResponseMapper {
         copy.setNoticePeriod(pg.getNoticePeriod());
         copy.setGender(pg.getGender());
         copy.setRoomType(pg.getRoomType());
+        copy.setPropertyType(pg.getPropertyType());
+        copy.setRoomPricing(pg.getRoomPricing());
+        copy.setFeatured(pg.isFeatured());
+        copy.setFeaturedUntil(pg.getFeaturedUntil());
         copy.setFoodAvailable(pg.isFoodAvailable());
         copy.setWifiAvailable(pg.isWifiAvailable());
         copy.setParkingAvailable(pg.isParkingAvailable());

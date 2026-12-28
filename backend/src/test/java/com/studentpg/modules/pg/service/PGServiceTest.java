@@ -8,6 +8,9 @@ import com.studentpg.modules.owner.repository.OwnerRepository;
 import com.studentpg.modules.pg.entity.ApprovalStatus;
 import com.studentpg.modules.pg.entity.PG;
 import com.studentpg.modules.pg.entity.PGImage;
+import com.studentpg.modules.pg.entity.PropertyType;
+import com.studentpg.modules.pg.entity.RoomPriceEntry;
+import com.studentpg.modules.pg.entity.RoomType;
 import com.studentpg.modules.pg.repository.PGRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -89,6 +92,7 @@ class PGServiceTest {
         pg.setState("MP");
         pg.setAddress("Zone 1");
         pg.setPincode("462011");
+        pg.setRent(new java.math.BigDecimal("6500"));
         pg.setImages(List.of(image("studentpg/1"), image("studentpg/2"), image("studentpg/3")));
 
         when(pgRepository.save(any(PG.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -99,7 +103,85 @@ class PGServiceTest {
         assertThat(pg.getId()).isNull();
         assertThat(pg.getOwnerId()).isEqualTo("owner-1");
         assertThat(pg.getApprovalStatus()).isEqualTo(ApprovalStatus.PENDING);
+        assertThat(pg.getPropertyType()).isEqualTo(PropertyType.PG);
+        assertThat(pg.isFeatured()).isFalse();
         verify(pgRepository).save(pg);
+    }
+
+    @Test
+    void addPGNormalizesRoomPricingMasksAadhaarAndBlocksSelfFeaturing() {
+        Owner owner = mockAuthenticatedOwner("owner-1", "owner1@example.com", VerificationStatus.NOT_VERIFIED);
+
+        PG pg = new PG();
+        pg.setPgName("Arera Heights");
+        pg.setCity("Bhopal");
+        pg.setState("MP");
+        pg.setAddress("Arera Colony");
+        pg.setPincode("462016");
+        pg.setPropertyType(PropertyType.ROOM);
+        pg.setFeatured(true);
+        pg.setFeaturedUntil(java.time.Instant.now().plusSeconds(86400));
+        pg.setContactPhone("9876543210");
+        pg.setConfirmContactPhone("9876543210");
+        pg.setAadhaarNumber("1234 5678 9012");
+        pg.setRoomPricing(List.of(
+                new RoomPriceEntry(RoomType.SINGLE, new java.math.BigDecimal("9000")),
+                new RoomPriceEntry(RoomType.DOUBLE, new java.math.BigDecimal("6000"))
+        ));
+        pg.setImages(List.of(image("studentpg/1"), image("studentpg/2"), image("studentpg/3")));
+
+        when(pgRepository.save(any(PG.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        pgService.addPG(pg);
+
+        assertThat(pg.getRent()).isEqualByComparingTo("6000");
+        assertThat(pg.getPropertyType()).isEqualTo(PropertyType.ROOM);
+        assertThat(pg.isFeatured()).isFalse();
+        assertThat(pg.getFeaturedUntil()).isNull();
+        assertThat(pg.getAadhaarNumber()).isNull();
+        assertThat(owner.getPhone()).isEqualTo("9876543210");
+        assertThat(owner.getVerificationDocumentType()).isEqualTo("AADHAAR");
+        assertThat(owner.getVerificationDocumentNumber()).isEqualTo("XXXX-XXXX-9012");
+        verify(ownerRepository).save(owner);
+    }
+
+    @Test
+    void addPGRejectsMismatchedContactPhone() {
+        mockAuthenticatedOwner("owner-1", "owner1@example.com", VerificationStatus.NOT_VERIFIED);
+
+        PG pg = new PG();
+        pg.setPgName("MP Nagar Stay");
+        pg.setCity("Bhopal");
+        pg.setState("MP");
+        pg.setAddress("Zone 1");
+        pg.setPincode("462011");
+        pg.setRent(new java.math.BigDecimal("7000"));
+        pg.setContactPhone("9876543210");
+        pg.setConfirmContactPhone("9876543211");
+        pg.setImages(List.of(image("studentpg/1"), image("studentpg/2"), image("studentpg/3")));
+
+        assertThatThrownBy(() -> pgService.addPG(pg))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Contact number and confirm mobile number must match.");
+    }
+
+    @Test
+    void addPGRejectsInvalidAadhaarNumber() {
+        mockAuthenticatedOwner("owner-1", "owner1@example.com", VerificationStatus.NOT_VERIFIED);
+
+        PG pg = new PG();
+        pg.setPgName("MP Nagar Stay");
+        pg.setCity("Bhopal");
+        pg.setState("MP");
+        pg.setAddress("Zone 1");
+        pg.setPincode("462011");
+        pg.setRent(new java.math.BigDecimal("7000"));
+        pg.setAadhaarNumber("12345");
+        pg.setImages(List.of(image("studentpg/1"), image("studentpg/2"), image("studentpg/3")));
+
+        assertThatThrownBy(() -> pgService.addPG(pg))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Aadhaar number must contain exactly 12 digits.");
     }
 
     @Test
@@ -112,6 +194,7 @@ class PGServiceTest {
         pg.setState("MP");
         pg.setAddress("Zone 1");
         pg.setPincode("462011");
+        pg.setRent(new java.math.BigDecimal("6500"));
         pg.setImages(List.of(image("studentpg/1"), image("studentpg/2")));
 
         assertThatThrownBy(() -> pgService.addPG(pg))
