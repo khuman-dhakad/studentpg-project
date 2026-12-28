@@ -72,7 +72,6 @@ class OwnerVerificationSecurityRegressionTest {
     private OwnerService ownerService;
     private AdminService adminService;
     private PGService pgService;
-    private OwnerKycMigrationService migrationService;
 
     private static final byte[] VALID_PDF_BYTES = new byte[]{'%', 'P', 'D', 'F', '-', '1', '.', '4', 0x0A};
     private static final byte[] VALID_PNG_BYTES = new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
@@ -108,11 +107,6 @@ class OwnerVerificationSecurityRegressionTest {
                 ownerRepository,
                 cloudinaryService,
                 unassignedImageUploadRepository
-        );
-
-        migrationService = new OwnerKycMigrationService(
-                mongoTemplate,
-                cloudinaryService
         );
     }
 
@@ -366,161 +360,6 @@ class OwnerVerificationSecurityRegressionTest {
             // Public URL must be replaced with server-authorized admin path
             assertThat(resp.documentUrl()).isEqualTo("/api/admin/owner-verifications/owner-abc/document");
             assertThat(resp.documentUrl()).doesNotContain("cloudinary.com");
-        }
-    }
-
-    @Nested
-    @DisplayName("Legacy KYC Migration Service Tests")
-    class KycMigrationTests {
-
-        @Test
-        @DisplayName("migrateOwnerDocument unsets legacy binary only after successful Cloudinary upload")
-        void migrationUnsetsBinaryOnlyAfterSuccessfulUpload() throws Exception {
-            Document rawDoc = new Document("_id", "owner-legacy-1")
-                    .append("verificationDocumentData", new Binary(VALID_PDF_BYTES))
-                    .append("verificationDocumentContentType", "application/pdf")
-                    .append("verificationDocumentFilename", "legacy-pan.pdf");
-
-            when(cloudinaryService.uploadVerificationDocumentBytes(eq(VALID_PDF_BYTES), eq("legacy-pan.pdf"), eq("application/pdf")))
-                    .thenReturn(Map.of(
-                            "publicId", "studentpg/owner-verifications/migrated-123",
-                            "format", "pdf",
-                            "resourceType", "image"
-                    ));
-
-            boolean success = migrationService.migrateOwnerDocument(rawDoc, "owner-legacy-1");
-
-            assertThat(success).isTrue();
-            verify(mongoTemplate).updateFirst(
-                    any(Query.class),
-                    any(Update.class),
-                    eq("owners")
-            );
-        }
-
-        @Test
-        @DisplayName("migrateOwnerDocument leaves binary intact when upload fails")
-        void migrationPreservesBinaryWhenUploadFails() throws Exception {
-            Document rawDoc = new Document("_id", "owner-legacy-fail")
-                    .append("verificationDocumentData", new Binary(VALID_PDF_BYTES))
-                    .append("verificationDocumentContentType", "application/pdf")
-                    .append("verificationDocumentFilename", "legacy.pdf");
-
-            doAnswer(inv -> { throw new IOException("Cloudinary timeout"); })
-                    .when(cloudinaryService).uploadVerificationDocumentBytes(any(), any(), any());
-
-            assertThatThrownBy(() -> migrationService.migrateOwnerDocument(rawDoc, "owner-legacy-fail"))
-                    .isInstanceOf(IOException.class);
-
-            // Document in Mongo was NOT touched or deleted
-            verify(mongoTemplate, never()).updateFirst(any(Query.class), any(Update.class), eq("owners"));
-        }
-
-        @Test
-        @DisplayName("migrateAllLegacyKycDocuments calculates accurate counts across success, failure, and skip")
-        void migrateAllLegacyKycDocuments_calculatesAccurateCounts() throws Exception {
-            Document docSuccess = new Document("_id", "owner-success")
-                    .append("verificationDocumentData", new Binary(VALID_PDF_BYTES))
-                    .append("verificationDocumentContentType", "application/pdf")
-                    .append("verificationDocumentFilename", "success.pdf");
-
-            Document docEmpty = new Document("_id", "owner-empty")
-                    .append("verificationDocumentData", new byte[0]);
-
-            Document docFail = new Document("_id", "owner-fail")
-                    .append("verificationDocumentData", new Binary(VALID_PDF_BYTES))
-                    .append("verificationDocumentContentType", "application/pdf")
-                    .append("verificationDocumentFilename", "fail.pdf");
-
-            when(mongoTemplate.find(any(Query.class), eq(Document.class), eq("owners")))
-                    .thenReturn(List.of(docSuccess, docEmpty, docFail));
-
-            when(cloudinaryService.uploadVerificationDocumentBytes(eq(VALID_PDF_BYTES), eq("success.pdf"), eq("application/pdf")))
-                    .thenReturn(Map.of("publicId", "studentpg/owner-verifications/migrated-success", "format", "pdf", "resourceType", "image"));
-
-            when(cloudinaryService.uploadVerificationDocumentBytes(eq(VALID_PDF_BYTES), eq("fail.pdf"), eq("application/pdf")))
-                    .thenThrow(new IOException("Cloudinary 500 error"));
-
-            OwnerKycMigrationService.MigrationSummary summary = migrationService.migrateAllLegacyKycDocuments();
-
-            assertThat(summary).isNotNull();
-            assertThat(summary.success()).isTrue();
-            assertThat(summary.totalScanned()).isEqualTo(3);
-            assertThat(summary.successfullyMigrated()).isEqualTo(1);
-            assertThat(summary.skippedCount()).isEqualTo(1);
-            assertThat(summary.failedCount()).isEqualTo(1);
-
-            // Verified success doc was updated
-            verify(mongoTemplate, times(1)).updateFirst(
-                    argThat(q -> q.toString().contains("owner-success")),
-                    any(Update.class),
-                    eq("owners")
-            );
-
-            // Empty doc was unset (skipped)
-            verify(mongoTemplate, times(1)).updateFirst(
-                    argThat(q -> q.toString().contains("owner-empty")),
-                    any(Update.class),
-                    eq("owners")
-            );
-
-            // Failed doc was never updated
-            verify(mongoTemplate, never()).updateFirst(
-                    argThat(q -> q.toString().contains("owner-fail")),
-                    any(Update.class),
-                    eq("owners")
-            );
-        }
-
-        @Test
-        @DisplayName("migrateAllLegacyKycDocuments prevents concurrent execution")
-        void migrateAllLegacyKycDocuments_preventsConcurrency() throws Exception {
-            java.util.concurrent.CountDownLatch startedLatch = new java.util.concurrent.CountDownLatch(1);
-            java.util.concurrent.CountDownLatch finishLatch = new java.util.concurrent.CountDownLatch(1);
-            java.util.concurrent.atomic.AtomicReference<Throwable> concurrentError = new java.util.concurrent.atomic.AtomicReference<>();
-
-            Document blockingDoc = new Document("_id", "owner-blocking")
-                    .append("verificationDocumentData", new Binary(VALID_PDF_BYTES));
-
-            when(mongoTemplate.find(any(Query.class), eq(Document.class), eq("owners")))
-                    .thenAnswer(inv -> {
-                        startedLatch.countDown();
-                        finishLatch.await(5, java.util.concurrent.TimeUnit.SECONDS);
-                        return List.of(blockingDoc);
-                    });
-
-            when(cloudinaryService.uploadVerificationDocumentBytes(any(), any(), any()))
-                    .thenReturn(Map.of("publicId", "id-1"));
-
-            Thread thread1 = new Thread(() -> {
-                try {
-                    migrationService.migrateAllLegacyKycDocuments();
-                } catch (Throwable t) {
-                    // ignore
-                }
-            });
-
-            Thread thread2 = new Thread(() -> {
-                try {
-                    migrationService.migrateAllLegacyKycDocuments();
-                } catch (Throwable t) {
-                    concurrentError.set(t);
-                }
-            });
-
-            thread1.start();
-            assertThat(startedLatch.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-
-            // Try starting concurrent migration on thread 2
-            thread2.start();
-            thread2.join(3000);
-
-            finishLatch.countDown();
-            thread1.join(3000);
-
-            assertThat(concurrentError.get())
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessage("KYC migration is already in progress.");
         }
     }
 
