@@ -25,14 +25,25 @@ import {
   WashingMachine,
   BatteryCharging,
   HelpCircle,
+  Building2,
+  MapPin,
+  Check,
+  Home,
+  DoorClosed,
 } from 'lucide-react';
 
 const STEPS = [
-  { id: 1, label: 'Basic & KYC', desc: 'Property info, contact, Aadhaar, Bhopal address & room rents.' },
-  { id: 2, label: 'Amenities', desc: 'Select the facilities available at your property.' },
-  { id: 3, label: 'Images', desc: `Upload at least ${CONFIG.MIN_IMAGE_COUNT} clear property photos.` },
-  { id: 4, label: 'Recheck', desc: 'Review and edit all details before submitting.' },
+  { id: 1, label: '1. Details', desc: 'Property info, contact, Aadhaar, Bhopal address & room rents.' },
+  { id: 2, label: '2. Amenities', desc: 'Select the facilities available at your property.' },
+  { id: 3, label: '3. Photos', desc: `Upload at least ${CONFIG.MIN_IMAGE_COUNT} clear property photos.` },
+  { id: 4, label: '4. Review', desc: 'Review and edit all details before submitting.' },
 ] as const;
+
+const PROPERTY_TYPE_OPTIONS: Array<{ value: PropertyType; label: string; icon: typeof Building2 }> = [
+  { value: 'PG', label: 'PG', icon: Building2 },
+  { value: 'ROOM', label: 'Room', icon: DoorClosed },
+  { value: 'FLAT', label: 'Flat', icon: Home },
+];
 
 const ROOM_TYPES: Array<{ value: RoomTypeValue; label: string; placeholder: string }> = [
   { value: 'SINGLE', label: 'Single Room (₹/month)', placeholder: 'e.g. 9000' },
@@ -387,8 +398,8 @@ export default function AddPgPage() {
   const selectedAmenities = AMENITY_OPTIONS.filter((option) => form[option.key]);
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-16 pt-6 sm:py-10 antialiased">
-      <div className="mx-auto max-w-5xl px-4 sm:px-6">
+    <div className="min-h-screen bg-white pb-20 pt-4 sm:py-8 antialiased">
+      <div className="mx-auto max-w-5xl px-2 sm:px-4">
         {verificationStatus !== 'VERIFIED' && (
           <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
@@ -411,22 +422,31 @@ export default function AddPgPage() {
           </div>
         )}
 
-        {/* Header */}
-        <div className="mb-6 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs">
-          <span className="inline-block rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1 text-[11px] font-black uppercase tracking-widest text-emerald-700">
-            Add Property • Bhopal
+        {/* Soft Mint Header */}
+        <div
+          className="mb-5 rounded-2xl border border-emerald-100 p-5 sm:p-6 shadow-xs"
+          style={{ background: 'linear-gradient(180deg, #F0FDF4 0%, #FFFFFF 100%)' }}
+        >
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-[#ECFDF5] px-3 py-1 text-[11px] font-black uppercase tracking-widest text-[#047857]">
+            Bhopal • Zero Brokerage
           </span>
-          <h1 className="mt-2.5 text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">
-            Add Your Property in <span className="text-[#059669]">4 Simple Steps</span>
+          <h1 className="mt-2.5 text-2xl font-black tracking-tight text-[#0F172A] sm:text-3xl">
+            Add Your Property
           </h1>
-          <p className="mt-1.5 text-xs font-medium text-slate-500 sm:text-sm">
-            Fill in basic details, choose amenities, upload {CONFIG.MIN_IMAGE_COUNT} photos, then recheck everything before submitting.
+          <p className="mt-1 text-xs font-bold text-[#059669] sm:text-sm">
+            List your PG in 4 simple steps
           </p>
         </div>
 
-        {/* 4-Stage Stepper (3 Input Steps + Step 4 Recheck) */}
-        <div className="mb-6 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-          <div className="grid grid-cols-4 gap-2 sm:gap-4">
+        {/* 4-Node Horizontal Stepper */}
+        <div className="mb-6 rounded-2xl border border-[#E2E8F0] bg-white px-3 py-4 sm:px-6 shadow-xs">
+          <div className="relative flex items-start justify-between">
+            <div className="absolute left-6 right-6 top-4 h-0.5 bg-[#E2E8F0]" aria-hidden="true">
+              <div
+                className="h-full bg-[#059669] transition-all duration-300"
+                style={{ width: `${((currentStep - 1) / (STEPS.length - 1)) * 100}%` }}
+              />
+            </div>
             {STEPS.map((step) => {
               const isActive = currentStep === step.id;
               const isCompleted = currentStep > step.id;
@@ -437,24 +457,29 @@ export default function AddPgPage() {
                   onClick={() => {
                     if (step.id < currentStep) goToStep(step.id);
                   }}
-                  className={`flex flex-col items-center rounded-xl p-2 text-center transition ${
-                    isActive
-                      ? 'bg-emerald-50 ring-1 ring-emerald-200'
-                      : isCompleted
-                        ? 'cursor-pointer hover:bg-slate-50'
-                        : 'cursor-default opacity-60'
+                  aria-current={isActive ? 'step' : undefined}
+                  className={`relative z-10 flex flex-1 flex-col items-center text-center transition ${
+                    isCompleted ? 'cursor-pointer' : 'cursor-default'
                   }`}
                 >
                   <span
-                    className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-black ${
+                    className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-xs font-black transition-all ${
                       isActive || isCompleted
-                        ? 'bg-[#059669] text-white'
-                        : 'bg-slate-100 text-slate-500'
+                        ? 'border-[#059669] bg-[#059669] text-white shadow-sm ring-4 ring-[#ECFDF5]'
+                        : 'border-[#E2E8F0] bg-white text-[#64748B]'
                     }`}
                   >
-                    {isCompleted ? '✓' : step.id}
+                    {isActive || isCompleted ? <Check className="h-4 w-4 stroke-[3px]" /> : step.id}
                   </span>
-                  <span className="mt-1 text-[10px] font-bold text-slate-800 sm:text-xs">
+                  <span
+                    className={`mt-2 text-[10px] sm:text-xs leading-tight ${
+                      isActive
+                        ? 'font-black text-[#047857]'
+                        : isCompleted
+                          ? 'font-bold text-[#0F172A]'
+                          : 'font-semibold text-[#64748B]'
+                    }`}
+                  >
                     {step.label}
                   </span>
                 </button>
@@ -467,25 +492,26 @@ export default function AddPgPage() {
           {/* Main Form Card */}
           <form
             onSubmit={currentStep === 4 ? handleSubmit : (e) => e.preventDefault()}
-            className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-7 lg:col-span-2"
+            className="rounded-2xl border border-[#E2E8F0] bg-white shadow-xs lg:col-span-2"
           >
-            <div className="mb-5 border-b border-slate-100 pb-4">
-              <h2 className="text-lg font-black text-slate-900">
-                Step {currentStep}: {STEPS[currentStep - 1].label}
+            <div className="p-5 sm:p-7">
+            <div className="mb-5 border-b border-[#E2E8F0]/80 pb-4">
+              <h2 className="text-lg font-black text-[#0F172A]">
+                {STEPS[currentStep - 1].label}
               </h2>
-              <p className="mt-0.5 text-xs font-medium text-slate-500">
+              <p className="mt-0.5 text-xs font-medium text-[#64748B]">
                 {STEPS[currentStep - 1].desc}
               </p>
             </div>
 
             {errorMessage && (
-              <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+              <div className="mb-4 rounded-xl border border-rose-200 bg-[#FEF2F2] px-4 py-3 text-xs font-semibold text-rose-700" role="alert">
                 {errorMessage}
               </div>
             )}
 
             {infoMessage && (
-              <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
+              <div className="mb-4 rounded-xl border border-emerald-200 bg-[#ECFDF5] px-4 py-3 text-xs font-semibold text-[#047857]" role="status">
                 {infoMessage}
               </div>
             )}
@@ -493,100 +519,135 @@ export default function AddPgPage() {
             {/* STEP 1: BASIC & VERIFICATION DETAILS */}
             {currentStep === 1 && (
               <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="text-xs font-black text-slate-800">
-                      PG / Property Name <span className="text-rose-500">*</span>
-                    </label>
+                {/* PG / Property Name */}
+                <div>
+                  <label htmlFor="pgName" className="text-xs font-black text-[#0F172A]">
+                    PG / Property Name <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative mt-1.5">
+                    <Building2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
                     <input
+                      id="pgName"
                       type="text"
                       name="pgName"
                       value={form.pgName}
                       onChange={handleInputChange}
                       placeholder="e.g. Sunrise Boys PG"
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
+                      className="w-full rounded-xl border border-[#E2E8F0] bg-white pl-10 pr-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#64748B] outline-none transition focus:border-[#059669] focus:ring-4 focus:ring-[#059669]/10"
                     />
-                  </div>
-                  <div>
-                    <label className="text-xs font-black text-slate-800">
-                      Property Type <span className="text-rose-500">*</span>
-                    </label>
-                    <select
-                      name="propertyType"
-                      value={form.propertyType}
-                      onChange={handleInputChange}
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
-                    >
-                      <option value="PG">PG / Hostel</option>
-                      <option value="ROOM">Private Room</option>
-                      <option value="FLAT">Flat</option>
-                    </select>
                   </div>
                 </div>
 
+                {/* Contact & Confirm Mobile (+91 prefix) */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="text-xs font-black text-slate-800">
+                    <label htmlFor="contactPhone" className="text-xs font-black text-[#0F172A]">
                       Contact Number <span className="text-rose-500">*</span>
                     </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      name="contactPhone"
-                      value={form.contactPhone}
-                      onChange={handleInputChange}
-                      placeholder="10-digit mobile number"
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
-                    />
+                    <div className="mt-1.5 flex overflow-hidden rounded-xl border border-[#E2E8F0] bg-white transition focus-within:border-[#059669] focus-within:ring-4 focus-within:ring-[#059669]/10">
+                      <span className="inline-flex items-center border-r border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-bold text-[#1E293B]">
+                        +91
+                      </span>
+                      <input
+                        id="contactPhone"
+                        type="tel"
+                        inputMode="numeric"
+                        name="contactPhone"
+                        value={form.contactPhone}
+                        onChange={handleInputChange}
+                        placeholder="Enter 10-digit mobile number"
+                        className="w-full min-w-0 bg-transparent px-3 py-2.5 text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#64748B] outline-none"
+                      />
+                    </div>
                   </div>
                   <div>
-                    <label className="text-xs font-black text-slate-800">
+                    <label htmlFor="confirmContactPhone" className="text-xs font-black text-[#0F172A]">
                       Confirm Mobile Number <span className="text-rose-500">*</span>
                     </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      name="confirmContactPhone"
-                      value={form.confirmContactPhone}
-                      onChange={handleInputChange}
-                      placeholder="Re-enter mobile number"
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
-                    />
+                    <div className="mt-1.5 flex overflow-hidden rounded-xl border border-[#E2E8F0] bg-white transition focus-within:border-[#059669] focus-within:ring-4 focus-within:ring-[#059669]/10">
+                      <span className="inline-flex items-center border-r border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-bold text-[#1E293B]">
+                        +91
+                      </span>
+                      <input
+                        id="confirmContactPhone"
+                        type="tel"
+                        inputMode="numeric"
+                        name="confirmContactPhone"
+                        value={form.confirmContactPhone}
+                        onChange={handleInputChange}
+                        placeholder="Re-enter 10-digit mobile"
+                        className="w-full min-w-0 bg-transparent px-3 py-2.5 text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#64748B] outline-none"
+                      />
+                    </div>
                   </div>
                 </div>
 
+                {/* Aadhaar Number (shield icon) */}
                 <div>
-                  <label className="text-xs font-black text-slate-800">
-                    Aadhaar Number (12 digits){' '}
+                  <label htmlFor="aadhaarNumber" className="text-xs font-black text-[#0F172A]">
+                    Aadhaar Number (12-digit verification){' '}
                     {verificationStatus === 'VERIFIED' ? (
-                      <span className="font-semibold text-emerald-700">(Already Verified)</span>
+                      <span className="font-semibold text-[#047857]">(Already Verified)</span>
                     ) : (
                       <span className="text-rose-500">*</span>
                     )}
                   </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={12}
-                    name="aadhaarNumber"
-                    value={form.aadhaarNumber}
-                    onChange={handleInputChange}
-                    placeholder="Enter 12-digit Aadhaar number"
-                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold tracking-wider outline-none focus:border-emerald-600 focus:bg-white"
-                  />
-                  <p className="mt-1 text-[10px] font-medium text-slate-500">
-                    Stored masked as <span className="font-bold">XXXX-XXXX-1234</span> for admin verification only — never shown publicly.
+                  <div className="relative mt-1.5">
+                    <ShieldCheck className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#059669]" />
+                    <input
+                      id="aadhaarNumber"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={12}
+                      name="aadhaarNumber"
+                      value={form.aadhaarNumber}
+                      onChange={handleInputChange}
+                      placeholder="Enter 12-digit Aadhaar number"
+                      className="w-full rounded-xl border border-[#E2E8F0] bg-white pl-10 pr-3.5 py-2.5 text-xs sm:text-sm font-semibold tracking-wider text-[#0F172A] placeholder:text-[#64748B] placeholder:tracking-normal outline-none transition focus:border-[#059669] focus:ring-4 focus:ring-[#059669]/10"
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] font-medium text-[#64748B]">
+                    Stored masked as <span className="font-bold text-[#1E293B]">XXXX-XXXX-1234</span> for admin verification only — never shown publicly.
                   </p>
+                </div>
+
+                {/* Property Type — 3 Pill Toggle Buttons */}
+                <div>
+                  <span className="block text-xs font-black text-[#0F172A]">
+                    Property Type <span className="text-rose-500">*</span>
+                  </span>
+                  <div className="mt-1.5 grid grid-cols-3 gap-2.5" role="group" aria-label="Property Type">
+                    {PROPERTY_TYPE_OPTIONS.map((option) => {
+                      const Icon = option.icon;
+                      const active = form.propertyType === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => setForm((prev) => ({ ...prev, propertyType: option.value }))}
+                          aria-pressed={active}
+                          className={`inline-flex items-center justify-center gap-1.5 rounded-full border-2 px-3 py-2.5 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                            active
+                              ? 'border-[#059669] bg-[#ECFDF5] text-[#047857] shadow-2xs'
+                              : 'border-[#E2E8F0] bg-white text-[#64748B] hover:border-emerald-200 hover:text-[#0F172A]'
+                          }`}
+                        >
+                          <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#059669]' : 'text-[#64748B]'}`} />
+                          <span>{option.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="text-xs font-black text-slate-800">Category</label>
+                    <label className="text-xs font-black text-[#0F172A]">Category</label>
                     <select
                       name="category"
                       value={form.category}
                       onChange={handleInputChange}
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
+                      className="mt-1.5 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#0F172A] outline-none focus:border-[#059669] focus:ring-4 focus:ring-[#059669]/10"
                     >
                       <option value="HOSTEL">Hostel</option>
                       <option value="BOYS">Boys PG</option>
@@ -595,12 +656,12 @@ export default function AddPgPage() {
                     </select>
                   </div>
                   <div>
-                    <label className="text-xs font-black text-slate-800">Gender Preference</label>
+                    <label className="text-xs font-black text-[#0F172A]">Gender Preference</label>
                     <select
                       name="gender"
                       value={form.gender}
                       onChange={handleInputChange}
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
+                      className="mt-1.5 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#0F172A] outline-none focus:border-[#059669] focus:ring-4 focus:ring-[#059669]/10"
                     >
                       <option value="MALE">Boys</option>
                       <option value="FEMALE">Girls</option>
@@ -609,21 +670,25 @@ export default function AddPgPage() {
                   </div>
                 </div>
 
-                {/* Bhopal Address */}
-                <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4">
-                  <p className="text-xs font-black text-slate-800">Bhopal Property Location</p>
+                {/* Bhopal Area / Complete Address */}
+                <div className="space-y-3 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+                  <p className="text-xs font-black text-[#0F172A]">Bhopal Property Location</p>
                   <div>
-                    <label className="text-[11px] font-bold text-slate-700">
-                      Full Address <span className="text-rose-500">*</span>
+                    <label htmlFor="address" className="text-[11px] font-bold text-[#1E293B]">
+                      Bhopal Area / Complete Address <span className="text-rose-500">*</span>
                     </label>
-                    <input
-                      type="text"
-                      name="address"
-                      value={form.address}
-                      onChange={handleInputChange}
-                      placeholder="House / Street / Locality (e.g. Zone 2, MP Nagar)"
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600"
-                    />
+                    <div className="relative mt-1">
+                      <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#059669]" />
+                      <input
+                        id="address"
+                        type="text"
+                        name="address"
+                        value={form.address}
+                        onChange={handleInputChange}
+                        placeholder="House / Street / Locality (e.g. Zone 2, MP Nagar)"
+                        className="w-full rounded-xl border border-[#E2E8F0] bg-white pl-10 pr-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#64748B] outline-none focus:border-[#059669] focus:ring-4 focus:ring-[#059669]/10"
+                      />
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
@@ -968,14 +1033,16 @@ export default function AddPgPage() {
               </div>
             )}
 
-            {/* Navigation Buttons (Back & Next / Submit) */}
-            <div className="mt-6 flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
+            </div>
+
+            {/* Sticky Bottom Action Bar */}
+            <div className="sticky bottom-16 md:bottom-0 z-30 flex flex-col-reverse gap-3 rounded-b-2xl border-t border-[#E2E8F0] bg-white/95 px-5 py-4 backdrop-blur-md sm:flex-row sm:items-center sm:justify-between sm:px-7">
               {currentStep > 1 ? (
                 <button
                   type="button"
                   onClick={prevStep}
                   disabled={loading}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-5 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#E2E8F0] bg-white px-5 py-2.5 text-xs font-bold text-[#1E293B] hover:border-emerald-200 hover:bg-[#F0FDF4] cursor-pointer disabled:opacity-50"
                 >
                   <ArrowLeft className="h-4 w-4" />
                   <span>Back</span>
@@ -983,10 +1050,10 @@ export default function AddPgPage() {
               ) : (
                 <Link
                   href={ROUTES.OWNER.DASHBOARD}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-5 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#E2E8F0] bg-white px-5 py-2.5 text-xs font-bold text-[#1E293B] hover:border-emerald-200 hover:bg-[#F0FDF4]"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  <span>Back to Dashboard</span>
+                  <span>Back</span>
                 </Link>
               )}
 
@@ -995,9 +1062,9 @@ export default function AddPgPage() {
                   key="wizard-next"
                   type="button"
                   onClick={nextStep}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#059669] px-6 py-3 text-xs font-black text-white shadow-xs transition hover:bg-[#047857] cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#047857] px-7 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs transition hover:bg-[#059669] cursor-pointer"
                 >
-                  <span>{currentStep === 3 ? 'Next: Recheck Details' : 'Next'}</span>
+                  <span>Next Step</span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
               ) : (
@@ -1005,9 +1072,9 @@ export default function AddPgPage() {
                   key="wizard-submit"
                   type="submit"
                   disabled={loading}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#059669] px-8 py-3 text-xs font-black text-white shadow-md transition hover:bg-[#047857] cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-[#047857] px-8 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition hover:bg-[#059669] cursor-pointer disabled:opacity-60"
                 >
-                  {loading ? 'Uploading & Submitting...' : 'Submit Property'}
+                  {loading ? 'Uploading & Submitting...' : 'Submit'}
                 </button>
               )}
             </div>
