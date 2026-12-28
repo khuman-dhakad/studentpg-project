@@ -138,11 +138,16 @@ async function parseResponse<T>(
    * JSON response
    */
 
+const fallbackCopy = response.clone();
 let jsonPayload: unknown;
 
 try {
   jsonPayload = await response.json();
 } catch {
+  if (response.ok) {
+    const rawText = await fallbackCopy.text();
+    return rawText as unknown as T;
+  }
   throw new ApiError(
     ERROR_MESSAGES.GENERIC_ERROR,
     response.status,

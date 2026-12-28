@@ -121,7 +121,7 @@ export async function POST(
      */
 
     const response =
-      await backendClient.post<AdminActionResponse>(
+      await backendClient.post<AdminActionResponse | string>(
         BACKEND_ENDPOINTS.ADMIN.REJECT_PG(id),
         {
           reason,
@@ -134,11 +134,16 @@ export async function POST(
      * =====================================================
      */
 
+    const message =
+      typeof response === 'string' && response.trim()
+        ? response.trim()
+        : typeof response === 'object' && response?.message
+          ? response.message
+          : 'PG rejected successfully.';
+
     return NextResponse.json(
       {
-        message:
-          response?.message ??
-          'PG rejected successfully.',
+        message,
       },
       {
         status: 200,

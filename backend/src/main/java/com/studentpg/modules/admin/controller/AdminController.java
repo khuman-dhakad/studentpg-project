@@ -179,12 +179,12 @@ public ResponseEntity<PG> setFeatured(
 }
 
 @DeleteMapping("/{id}")
-public ResponseEntity<String> deletePG(
+public ResponseEntity<Map<String, String>> deletePG(
         @PathVariable String id
 ) {
 
     return ResponseEntity.ok(
-            adminService.deletePG(id)
+            Map.of("message", adminService.deletePG(id))
     );
 }
 
@@ -227,7 +227,7 @@ public ResponseEntity<Page<PG>> getPendingPGs(
      */
 
     @RequestMapping(value = "/{id}/approve", method = {RequestMethod.PATCH, RequestMethod.PUT})
-    public ResponseEntity<String> approvePG(
+    public ResponseEntity<Map<String, String>> approvePG(
 
             @PathVariable
             String id
@@ -235,11 +235,7 @@ public ResponseEntity<Page<PG>> getPendingPGs(
     ) {
 
         return ResponseEntity.ok(
-
-                adminService.approvePG(
-                        id
-                )
-
+                Map.of("message", adminService.approvePG(id))
         );
     }
 
@@ -259,7 +255,7 @@ public ResponseEntity<Page<PG>> getPendingPGs(
      */
 
     @RequestMapping(value = "/{id}/reject", method = {RequestMethod.PATCH, RequestMethod.POST})
-    public ResponseEntity<String> rejectPG(
+    public ResponseEntity<Map<String, String>> rejectPG(
 
             @PathVariable
             String id,
@@ -271,15 +267,7 @@ public ResponseEntity<Page<PG>> getPendingPGs(
     ) {
 
         return ResponseEntity.ok(
-
-                adminService.rejectPG(
-
-                        id,
-
-                        request.getReason()
-
-                )
-
+                Map.of("message", adminService.rejectPG(id, request.getReason()))
         );
     }
 
