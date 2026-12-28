@@ -499,7 +499,7 @@ Adjust directives to match actual asset origins (Cloudinary, Google Fonts, etc.)
 **Evidence:** `backend/src/main/resources/application.properties` last line:
 
 ```
-app.captcha.secret=${CAPTCHA_SECRET:studentpg-local-dev-captcha-secret-2026}
+app.captcha.secret=${CAPTCHA_SECRET:***REDACTED***}
 ```
 
 If `CAPTCHA_SECRET` is not set in the production environment, the application falls back to a known, committed value.
