@@ -64,7 +64,7 @@ const footerSections: FooterSection[] = [
     id: 'owners',
     title: 'For PG Owners',
     links: [
-      { label: 'List Your PG', href: ROUTES.OWNER.REGISTER },
+      { label: 'List Your PG', href: ROUTES.OWNER.ENTRY },
       { label: 'Owner Login', href: ROUTES.OWNER.LOGIN },
       { label: 'Owner Support', href: ROUTES.SUPPORT },
       { label: 'Owner Guidelines', href: '/terms-of-owner' },

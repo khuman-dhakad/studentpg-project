@@ -231,19 +231,41 @@ export function OwnerListingCard({ pg, onDelete }: OwnerListingCardProps) {
             </div>
           </div>
 
-          {/* ACTION BUTTONS (Edit & Manage) */}
-          <div className="flex flex-col min-[420px]:flex-row items-stretch min-[420px]:items-center gap-1.5 sm:gap-2 pt-2">
+          {/* ACTION BUTTONS (View, Edit & Delete) */}
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-2">
+            <Link
+              href={pg.approvalStatus === 'APPROVED' ? ROUTES.PG_DETAILS(pg.id) : ROUTES.OWNER.EDIT_PG(pg.id)}
+              className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 transition-colors shrink-0"
+              title={pg.approvalStatus === 'APPROVED' ? 'View live public listing' : 'View and review pending listing'}
+            >
+              <ExternalLink className="h-3 w-3" />
+              <span>{pg.approvalStatus === 'APPROVED' ? 'View Live' : 'View'}</span>
+            </Link>
+
             <Link
               href={ROUTES.OWNER.EDIT_PG ? ROUTES.OWNER.EDIT_PG(pg.id) : `/owner/edit-pg/${pg.id}`}
-              className="inline-flex w-full min-[420px]:w-auto items-center justify-center gap-1 rounded-xl bg-[#e8f8f2] hover:bg-[#d5f3e7] px-3 py-1.5 text-xs font-bold text-[#059669] transition-colors shrink-0"
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#e8f8f2] hover:bg-[#d5f3e7] px-3 py-1.5 text-xs font-bold text-[#059669] transition-colors shrink-0"
             >
               <Pencil className="h-3 w-3" />
               <span>Edit</span>
             </Link>
 
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`Are you sure you want to delete "${pg.pgName}"?`)) {
+                  onDelete(pg.id);
+                }
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 text-xs font-bold text-rose-700 transition-colors shrink-0 cursor-pointer"
+            >
+              <Trash2 className="h-3 w-3" />
+              <span>Delete</span>
+            </button>
+
             <Link
               href={ROUTES.OWNER.EDIT_PG ? ROUTES.OWNER.EDIT_PG(pg.id) : `/owner/edit-pg/${pg.id}`}
-              className="inline-flex w-full min-[420px]:flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#059669] hover:bg-[#047857] px-3.5 py-1.5 text-xs font-bold text-white transition-colors shadow-2xs"
+              className="inline-flex flex-1 min-w-[96px] items-center justify-center gap-1.5 rounded-xl bg-[#059669] hover:bg-[#047857] px-3.5 py-1.5 text-xs font-bold text-white transition-colors shadow-2xs"
             >
               <Settings className="h-3 w-3" />
               <span>Manage →</span>

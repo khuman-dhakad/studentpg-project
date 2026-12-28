@@ -154,9 +154,11 @@ public class OwnerService {
 
     owner.setEmail(email);
 
-    owner.setPhone(
-            request.getPhone().trim()
-    );
+    if (request.getPhone() != null && !request.getPhone().isBlank()) {
+        owner.setPhone(request.getPhone().trim());
+    } else if (existingOwner == null) {
+        owner.setPhone(null);
+    }
 
     if (request.getWhatsappNumber() != null
             && !request.getWhatsappNumber().isBlank()) {
@@ -277,6 +279,15 @@ public class OwnerService {
         ownerRepository.save(owner);
 
         return "Email verified successfully. You can now log in.";
+    }
+
+    public Owner getVerifiedOwnerForSession(String rawEmail) {
+        String email = normalizeEmail(rawEmail);
+        Owner owner = ownerRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (owner == null || !owner.isEmailVerified() || !owner.isActive()) {
+            return null;
+        }
+        return owner;
     }
 
     // =========================================================

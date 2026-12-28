@@ -11,13 +11,18 @@ import com.studentpg.modules.owner.dto.request.OwnerVerificationRequest;
 import com.studentpg.modules.owner.dto.response.MessageResponse;
 import com.studentpg.modules.owner.dto.response.OwnerProfileResponse;
 
+import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.service.OwnerService;
+import com.studentpg.security.jwt.JwtService;
 
 import jakarta.validation.Valid;
 
 import lombok.RequiredArgsConstructor;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.time.Duration;
 
 
 @RestController
@@ -39,8 +45,22 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class OwnerController {
 
+    private static final String ACCESS_TOKEN_COOKIE = "access_token";
 
     private final OwnerService ownerService;
+    private final JwtService jwtService;
+
+    @Value("${app.cookie.secure:false}")
+    private boolean secureCookie;
+
+    @Value("${app.cookie.domain:}")
+    private String cookieDomain;
+
+    @Value("${app.cookie.same-site:Lax}")
+    private String sameSite;
+
+    @Value("${jwt.expiration}")
+    private long jwtExpiration;
 
 
     @PostMapping("/register")
@@ -58,7 +78,32 @@ public class OwnerController {
     ) {
         String message = ownerService.verifyOwnerRegistration(request);
         boolean success = "Email verified successfully. You can now log in.".equals(message);
-        return ResponseEntity.ok(new MessageResponse(success, message));
+        if (!success) {
+            return ResponseEntity.badRequest().body(new MessageResponse(false, message));
+        }
+
+        Owner owner = ownerService.getVerifiedOwnerForSession(request.getEmail());
+        if (owner == null) {
+            return ResponseEntity.ok(new MessageResponse(true, message));
+        }
+
+        String accessToken = jwtService.generateToken(owner.getEmail(), owner.getTokenVersion());
+        ResponseCookie.ResponseCookieBuilder cookieBuilder = ResponseCookie.from(ACCESS_TOKEN_COOKIE, accessToken)
+                .httpOnly(true)
+                .secure(secureCookie)
+                .sameSite(sameSite)
+                .path("/")
+                .maxAge(Duration.ofMillis(jwtExpiration));
+
+        if (cookieDomain != null && !cookieDomain.isBlank()) {
+            cookieBuilder.domain(cookieDomain);
+        }
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookieBuilder.build().toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(new MessageResponse(true, "Email verified successfully. Redirecting to your dashboard."));
     }
 
     @PostMapping("/resend-registration-otp")

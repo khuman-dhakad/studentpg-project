@@ -242,7 +242,7 @@ export function MobileNavDrawer({ isOpen, onClose }: MobileNavDrawerProps) {
 
             {/* List Your PG CTA Button */}
             <Link
-              href={ROUTES.OWNER.REGISTER}
+              href={ROUTES.OWNER.ENTRY}
               onClick={onClose}
               className="mt-3 inline-flex items-center gap-1 rounded-xl bg-[#047857] hover:bg-emerald-800 active:scale-98 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition-all cursor-pointer"
             >

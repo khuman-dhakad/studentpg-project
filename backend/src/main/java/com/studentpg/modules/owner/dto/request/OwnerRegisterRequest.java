@@ -20,8 +20,7 @@ public class OwnerRegisterRequest {
     @Size(min = 8, max = 64, message = "Password must be between 8 and 64 characters")
     private String password;
 
-    @NotBlank(message = "Phone number is required")
-    @Pattern(regexp = "^[6-9]\\d{9}$", message = "Invalid Indian mobile number")
+    @Pattern(regexp = "^$|^[6-9]\\d{9}$", message = "Invalid Indian mobile number")
     private String phone;
 
     @Pattern(regexp = "^$|^[6-9]\\d{9}$", message = "Invalid Indian WhatsApp number")

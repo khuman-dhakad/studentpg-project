@@ -4,8 +4,11 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
+import { useDispatch } from 'react-redux';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { registerSchema, RegisterInput } from '../schemas/authSchemas';
+import { baseApi } from '@/api/baseApi';
+import { CACHE_TAGS } from '@/api/tagTypes';
 import {
   useOwnerRegisterMutation,
   useVerifyOwnerRegistrationMutation,
@@ -13,9 +16,7 @@ import {
 } from '../api/authApi';
 import { ROUTES } from '@/constants/routes';
 import {
-  User,
   Mail,
-  Phone,
   Lock,
   Eye,
   EyeOff,
@@ -30,6 +31,7 @@ const PENDING_EMAIL_STORAGE_KEY = 'studentpg_pending_reg_email';
 
 export function OwnerRegisterForm() {
   const router = useRouter();
+  const dispatch = useDispatch();
   const [ownerRegister, { isLoading: isRegistering }] = useOwnerRegisterMutation();
   const [verifyOwnerRegistration, { isLoading: isVerifying }] = useVerifyOwnerRegistrationMutation();
   const [resendRegistrationOtp, { isLoading: isResending }] = useResendRegistrationOtpMutation();
@@ -143,19 +145,14 @@ export function OwnerRegisterForm() {
     setCheckboxError(false);
 
     try {
-      const cleanPhone = data.phone.replace(/\D/g, '').slice(-10);
-      const cleanWhatsapp = data.whatsappNumber
-        ? data.whatsappNumber.replace(/\D/g, '').slice(-10)
-        : '';
-
       const normalizedEmail = data.email.trim().toLowerCase();
 
       const payload = {
         name: data.name.trim(),
         email: normalizedEmail,
         password: data.password,
-        phone: cleanPhone,
-        whatsappNumber: cleanWhatsapp,
+        phone: '',
+        whatsappNumber: '',
       };
 
       const response = await ownerRegister(payload).unwrap();
@@ -219,7 +216,8 @@ export function OwnerRegisterForm() {
       }
 
       setGlobalError(null);
-      router.replace(ROUTES.OWNER.LOGIN);
+      dispatch(baseApi.util.invalidateTags([CACHE_TAGS.SESSION]));
+      router.replace(ROUTES.OWNER.DASHBOARD);
     } catch (error: unknown) {
       console.error('OWNER REGISTRATION OTP ERROR:', error);
       const message = extractErrorMessage(error);
@@ -301,22 +299,22 @@ export function OwnerRegisterForm() {
 
         {!showOtpStep && (
           <>
-            {/* NAME + EMAIL */}
+            {/* BUSINESS / PG NAME + EMAIL */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {/* NAME */}
+              {/* BUSINESS / PG NAME */}
               <div>
                 <label className="mb-1.5 block text-xs font-black text-slate-700 tracking-wide">
-                  Full Name <span className="text-rose-500">*</span>
+                  Business / PG Name <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
                   <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
-                    <User className="h-4 w-4" />
+                    <Building className="h-4 w-4" />
                   </span>
                   <input
                     type="text"
-                    autoComplete="name"
+                    autoComplete="organization"
                     {...register('name')}
-                    placeholder="John Doe"
+                    placeholder="Sunrise Boys PG"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-2.5 pl-10 text-xs font-semibold text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/10 placeholder:text-slate-400"
                   />
                 </div>
@@ -340,67 +338,13 @@ export function OwnerRegisterForm() {
                     type="email"
                     autoComplete="email"
                     {...register('email')}
-                    placeholder="johndoe@example.com"
+                    placeholder="owner@example.com"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-2.5 pl-10 text-xs font-semibold text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/10 placeholder:text-slate-400"
                   />
                 </div>
                 {errors.email && (
                   <p className="mt-1.5 text-xs font-semibold text-rose-600">
                     {errors.email.message}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* PHONE + WHATSAPP */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {/* PHONE */}
-              <div>
-                <label className="mb-1.5 block text-xs font-black text-slate-700 tracking-wide">
-                  Primary Phone <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
-                    <Phone className="h-4 w-4" />
-                  </span>
-                  <input
-                    type="text"
-                    autoComplete="tel"
-                    {...register('phone')}
-                    placeholder="9876543210"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-2.5 pl-10 text-xs font-semibold text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/10 placeholder:text-slate-400"
-                  />
-                </div>
-                {errors.phone && (
-                  <p className="mt-1.5 text-xs font-semibold text-rose-600">
-                    {errors.phone.message}
-                  </p>
-                )}
-              </div>
-
-              {/* WHATSAPP */}
-              <div>
-                <label className="mb-1.5 block text-xs font-black text-slate-700 tracking-wide">
-                  WhatsApp Number
-                  <span className="ml-1 text-[10px] font-normal text-slate-400">
-                    (optional)
-                  </span>
-                </label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
-                    <Building className="h-4 w-4" />
-                  </span>
-                  <input
-                    type="text"
-                    autoComplete="tel"
-                    {...register('whatsappNumber')}
-                    placeholder="9876543210"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-2.5 pl-10 text-xs font-semibold text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/10 placeholder:text-slate-400"
-                  />
-                </div>
-                {errors.whatsappNumber && (
-                  <p className="mt-1.5 text-xs font-semibold text-rose-600">
-                    {errors.whatsappNumber.message}
                   </p>
                 )}
               </div>

@@ -95,7 +95,7 @@ export function SiteHeader() {
           {/* Not Logged In: List Your PG */}
           {!isLoading && !isOwnerLoggedIn && (
             <Link
-              href={ROUTES.OWNER.REGISTER}
+              href={ROUTES.OWNER.ENTRY}
               className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#059669] active:scale-95 cursor-pointer"
             >
               <PlusCircle className="h-3.5 w-3.5" />

@@ -3,6 +3,22 @@ import { registerSchema } from '../../src/features/auth/schemas/authSchemas';
 import { normalizeIndianPhone } from '../../src/validations/shared';
 
 describe('Fix A & SPG-QA-001: Frontend Owner Registration Schema Validation', () => {
+  it('allows registration when phone and WhatsApp are omitted for streamlined signup', () => {
+    const input = {
+      name: 'Sunrise Boys PG',
+      email: 'sunrise@example.com',
+      password: 'StrongPassword123',
+      confirmPassword: 'StrongPassword123',
+    };
+
+    const result = registerSchema.safeParse(input);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.phone).toBe('');
+      expect(result.data.whatsappNumber).toBe('');
+    }
+  });
+
   it('allows registration when WhatsApp number is omitted (optional field)', () => {
     const input = {
       name: 'John Doe',
