@@ -2,7 +2,6 @@ package com.studentpg.modules.pg.service;
 
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import com.studentpg.modules.owner.entity.Owner;
-import com.studentpg.modules.owner.entity.VerificationStatus;
 import com.studentpg.modules.owner.repository.OwnerRepository;
 import com.studentpg.modules.pg.entity.PG;
 import com.studentpg.modules.pg.entity.PGImage;
@@ -122,10 +121,6 @@ public class PGService {
             throw new SecurityException("Account is disabled.");
         }
 
-                if (owner.getVerificationStatus() != VerificationStatus.VERIFIED) {
-                        throw new IllegalStateException("Please verify yourself, then list your PG.");
-                }
-
         if (owner.getId() == null || owner.getId().isBlank()) {
             return "Authenticated owner not found.";
         }
@@ -151,12 +146,12 @@ ApprovalStatus.PENDING
 
 
         /*
-         * MINIMUM 5 IMAGES
+         * MINIMUM 3 IMAGES
          */
 
-        if (pg.getImages() == null || pg.getImages().size() < 5
+        if (pg.getImages() == null || pg.getImages().size() < 3
         ) {
-            return "At least 5 images are required.";
+            return "At least 3 images are required.";
         }
 
 
@@ -296,15 +291,15 @@ if (!owner.isActive()) {
         /*
          * ========================================================
          * STEP 2
-         * MINIMUM 5 IMAGES
+         * MINIMUM 3 IMAGES
          * ========================================================
          */
 
         if (
                 updatedPG.getImages() == null
-                        || updatedPG.getImages().size() < 5
+                        || updatedPG.getImages().size() < 3
         ) {
-            return "At least 5 images are required.";
+            return "At least 3 images are required.";
         }
 
 
@@ -879,7 +874,7 @@ if (!owner.isActive()) {
         /*
          * IMPORTANT:
          *
-         * Your requirement is minimum 5.
+         * Your requirement is minimum 3.
          *
          * There is NO maximum 3 here.
          */
@@ -927,20 +922,20 @@ if (!owner.isActive()) {
      *
      * Owner can delete images one by one.
      *
-     * We DO NOT enforce minimum 5 here.
+     * We DO NOT enforce minimum 3 here.
      *
      * Why?
      *
      * Example:
      *
-     * Existing: 5
+     * Existing: 3
      * Delete 1
-     * Current: 4
+     * Current: 2
      *
      * Owner should now be able to upload
      * a replacement image before final update.
      *
-     * Final minimum 5 validation happens in updatePG().
+     * Final minimum 3 validation happens in updatePG().
      * ============================================================
      */
 

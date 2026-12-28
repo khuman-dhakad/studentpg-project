@@ -4,7 +4,7 @@
 const GENDER_VALUES = ["MALE", "FEMALE", "UNISEX"] as const;
 
 export const CONFIG = {
-  MIN_IMAGE_COUNT: 5,
+  MIN_IMAGE_COUNT: 3,
   MAX_IMAGE_COUNT: 10,
   MAX_IMAGE_SIZE_BYTES: 5 * 1024 * 1024,
 

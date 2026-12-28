@@ -5,6 +5,7 @@ import { useState, ChangeEvent, FormEvent, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ROUTES } from '@/constants/routes';
+import { CONFIG } from '@/constants/config';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
 import { useSessionQuery } from '@/features/auth/api/authApi';
 import { uploadImageToCloudinary } from '@/lib/cloudinary';
@@ -27,7 +28,7 @@ const STEPS = [
   { id: 1, label: 'Basic Details', desc: 'Provide core information about your PG.' },
   { id: 2, label: 'Amenities', desc: 'Select the facilities provided.' },
   { id: 3, label: 'Location', desc: 'Specify exact address & destination.' },
-  { id: 4, label: 'Photos', desc: 'Upload high-quality images (Min 5).' },
+  { id: 4, label: 'Photos', desc: `Upload high-quality images (Min ${CONFIG.MIN_IMAGE_COUNT}).` },
   { id: 5, label: 'Pricing', desc: 'Set up rent and structure.' },
   { id: 6, label: 'Preview & Submit', desc: 'Review all data before submitting.' }
 ];
@@ -74,7 +75,7 @@ export default function AddPgPage() {
     noticePeriod: '1 Month',
   });
 
-  // State for handling up to 5+ images locally for preview before upload
+  // State for handling 3+ images locally for preview before upload
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
   const verificationStatus = session?.profile?.verificationStatus ?? 'NOT_VERIFIED';
@@ -140,8 +141,8 @@ export default function AddPgPage() {
 
   // Step Navigation Controllers
   const nextStep = () => {
-    if (currentStep === 4 && selectedFiles.length < 5) {
-      setMessage('Please upload at least 5 images to proceed.');
+    if (currentStep === 4 && selectedFiles.length < CONFIG.MIN_IMAGE_COUNT) {
+      setMessage(`Please upload at least ${CONFIG.MIN_IMAGE_COUNT} images to proceed.`);
       return;
     }
     setMessage('');
@@ -156,12 +157,8 @@ export default function AddPgPage() {
   // Final Form Submission Pipeline
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (verificationStatus !== 'VERIFIED') {
-      setMessage('Please verify yourself, then list your PG.');
-      return;
-    }
-    if (selectedFiles.length < 5) {
-      setMessage('Error: A minimum of 5 images are required before final submission.');
+    if (selectedFiles.length < CONFIG.MIN_IMAGE_COUNT) {
+      setMessage(`Error: A minimum of ${CONFIG.MIN_IMAGE_COUNT} images are required before final submission.`);
       setCurrentStep(4);
       return;
     }
@@ -227,25 +224,29 @@ export default function AddPgPage() {
   };
 
   if (isSessionLoading) {
-    return <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-500">Checking owner verification...</div>;
-  }
-
-  if (verificationStatus !== 'VERIFIED') {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
-        <section className="w-full max-w-lg rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-xs">
-          <ShieldCheck className="mx-auto h-12 w-12 text-emerald-600" />
-          <h1 className="mt-5 text-2xl font-black text-slate-950">Please verify yourself first</h1>
-          <p className="mt-3 text-sm leading-6 text-slate-600">Complete owner verification, then list your PG. Your documents will be reviewed securely by our team.</p>
-          <Link href="/owner/settings" className="mt-6 inline-flex items-center justify-center rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-emerald-700 cursor-pointer">Go to verification</Link>
-        </section>
-      </div>
-    );
+    return <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-500">Loading owner session...</div>;
   }
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16 pt-6 sm:py-12 antialiased">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
+
+        {verificationStatus !== 'VERIFIED' && (
+          <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+              <div>
+                <p className="text-xs font-black text-amber-950">You can submit your PG now (status: Pending Approval)</p>
+                <p className="mt-0.5 text-[11px] font-medium text-amber-800">
+                  Your listing will become visible to students only after both your owner Aadhaar verification and PG listing approval are completed.
+                </p>
+              </div>
+            </div>
+            <Link href="/owner/settings" className="shrink-0 rounded-xl bg-amber-700 px-4 py-2 text-center text-[11px] font-bold text-white transition hover:bg-amber-800">
+              Complete Verification
+            </Link>
+          </div>
+        )}
         
         {/* ============ HERO BANNER SECTION ============ */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center bg-white rounded-3xl p-6 md:p-12 border border-slate-200/80 shadow-xs mb-12">
@@ -438,7 +439,7 @@ export default function AddPgPage() {
                     <input type="file" multiple accept="image/*" onChange={handleFileChange} className="absolute inset-0 opacity-0 cursor-pointer" />
                     <Upload className="w-8 h-8 text-emerald-600 mb-2" />
                     <p className="text-xs font-bold text-slate-700">Click or Drag images here to upload</p>
-                    <p className="text-[10px] text-slate-400 mt-1 font-semibold">Mandatory: Please upload at least 5 high-resolution images</p>
+                    <p className="text-[10px] text-slate-400 mt-1 font-semibold">Mandatory: Please upload at least {CONFIG.MIN_IMAGE_COUNT} high-resolution images</p>
                   </div>
 
                   {previews.length > 0 && (
@@ -458,12 +459,12 @@ export default function AddPgPage() {
                   )}
 
                   <div className="bg-slate-50 p-3 rounded-xl flex items-center gap-2">
-                    <div className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold text-white ${previews.length >= 5 ? 'bg-emerald-500' : 'bg-amber-500'}`}>
-                      {previews.length >= 5 ? '✓' : '!'}
+                    <div className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold text-white ${previews.length >= CONFIG.MIN_IMAGE_COUNT ? 'bg-emerald-500' : 'bg-amber-500'}`}>
+                      {previews.length >= CONFIG.MIN_IMAGE_COUNT ? '✓' : '!'}
                     </div>
                     <p className="text-[11px] font-bold text-slate-600">
                       Current Count: <span className="text-emerald-700 font-extrabold">{previews.length}</span> images loaded.
-                      {previews.length < 5 && ` (Need ${5 - previews.length} more)`}
+                      {previews.length < CONFIG.MIN_IMAGE_COUNT && ` (Need ${CONFIG.MIN_IMAGE_COUNT - previews.length} more)`}
                     </p>
                   </div>
                 </div>

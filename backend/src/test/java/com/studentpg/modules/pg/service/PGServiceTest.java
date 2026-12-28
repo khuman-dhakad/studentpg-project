@@ -1,8 +1,12 @@
 package com.studentpg.modules.pg.service;
 
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
+import com.studentpg.modules.owner.entity.Owner;
+import com.studentpg.modules.owner.entity.VerificationStatus;
 import com.studentpg.modules.owner.repository.OwnerRepository;
+import com.studentpg.modules.pg.entity.ApprovalStatus;
 import com.studentpg.modules.pg.entity.PG;
+import com.studentpg.modules.pg.entity.PGImage;
 import com.studentpg.modules.pg.repository.PGRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -10,14 +14,20 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class PGServiceTest {
@@ -39,6 +49,23 @@ class PGServiceTest {
         SecurityContextHolder.clearContext();
     }
 
+    private Owner mockAuthenticatedOwner(String id, String email, VerificationStatus status) {
+        Owner owner = new Owner();
+        owner.setId(id);
+        owner.setEmail(email);
+        owner.setActive(true);
+        owner.setVerificationStatus(status);
+        TestingAuthenticationToken auth = new TestingAuthenticationToken(email, "pw", "ROLE_OWNER");
+        auth.setAuthenticated(true);
+        SecurityContextHolder.getContext().setAuthentication(auth);
+        when(ownerRepository.findByEmailIgnoreCase(email)).thenReturn(Optional.of(owner));
+        return owner;
+    }
+
+    private PGImage image(String id) {
+        return new PGImage(id, "https://res.cloudinary.com/demo/" + id + ".jpg");
+    }
+
     @Test
     void getOwnerPGsThrowsWhenNoAuthenticatedOwnerExists() {
         Pageable pageable = PageRequest.of(0, 10);
@@ -47,5 +74,30 @@ class PGServiceTest {
                 .isInstanceOf(SecurityException.class)
                 .hasMessage("Authentication required.");
         verifyNoInteractions(pgRepository);
+    }
+
+    @Test
+    void addPGAllowsUnverifiedActiveOwnerToSubmitPendingPGWithThreeImages() {
+        mockAuthenticatedOwner("owner-1", "owner1@example.com", VerificationStatus.NOT_VERIFIED);
+
+        PG pg = new PG();
+        pg.setId("client-spoofed-id");
+        pg.setOwnerId("client-spoofed-owner");
+        pg.setPgName("MP Nagar Stay");
+        pg.setCity("Bhopal");
+        pg.setState("MP");
+        pg.setAddress("Zone 1");
+        pg.setPincode("462011");
+        pg.setImages(List.of(image("studentpg/1"), image("studentpg/2"), image("studentpg/3")));
+
+        when(pgRepository.save(any(PG.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        String result = pgService.addPG(pg);
+
+        assertThat(result).isEqualTo("PG added successfully. Waiting for admin approval.");
+        assertThat(pg.getId()).isNull();
+        assertThat(pg.getOwnerId()).isEqualTo("owner-1");
+        assertThat(pg.getApprovalStatus()).isEqualTo(ApprovalStatus.PENDING);
+        verify(pgRepository).save(pg);
     }
 }

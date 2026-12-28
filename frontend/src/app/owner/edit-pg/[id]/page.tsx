@@ -22,7 +22,7 @@ import {
   Upload,
 } from 'lucide-react';
 
-const MIN_IMAGES = 5;
+const MIN_IMAGES = 3;
 
 const STEPS = [
   {
@@ -438,7 +438,7 @@ export default function EditPgPage() {
       /*
        * ========================================================
        * STEP 3
-       * Minimum 5 image validation
+       * Minimum 3 image validation
        * ========================================================
        */
 
