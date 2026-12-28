@@ -7,6 +7,20 @@
 .env.production.local
 !.env.example
 
+# Keys, certificates & local credential dumps
+*.pem
+*.key
+*.p12
+*.jks
+*.pfx
+id_rsa*
+*credentials*.json
+serviceAccount*.json
+firebase-adminsdk*.json
+*.jsonl
+*.dump
+*.bak
+
 # IDE / Editor
 .idea/
 .vscode/
