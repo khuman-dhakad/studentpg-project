@@ -75,15 +75,15 @@ export function MarketplaceHero() {
     <section className="relative w-full bg-gradient-to-b from-[#F0FDF4]/70 via-[#F8FAFC]/50 to-white pt-4 sm:pt-6 pb-6 sm:pb-8 border-b border-slate-100/80 overflow-hidden">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative">
 
-        {/* Mobile Upper-Right Student Visual (integrated seamlessly into background) */}
-        <div className="absolute top-0 right-0 w-[38%] min-[400px]:w-[42%] max-w-[210px] aspect-[1024/682] pointer-events-none opacity-85 sm:opacity-100 lg:hidden z-0 overflow-hidden">
+        {/* Mobile Upper-Right Student Visual (hidden on ultra-narrow <380px screens to prevent clipping) */}
+        <div className="hidden min-[380px]:block absolute top-0 right-0 w-[34%] sm:w-[40%] max-w-[190px] aspect-[1024/682] pointer-events-none opacity-85 sm:opacity-100 lg:hidden z-0 overflow-hidden">
           <Image
             src="/hero-student.png"
             alt="StudentPG Accommodation in Bhopal"
-            width={210}
-            height={140}
+            width={190}
+            height={127}
             priority
-            sizes="(max-width: 640px) 210px, 240px"
+            sizes="(max-width: 640px) 150px, 190px"
             className="w-full h-auto object-contain object-right-top"
           />
         </div>
@@ -95,19 +95,19 @@ export function MarketplaceHero() {
           <div className="w-full lg:max-w-xl xl:max-w-2xl">
 
             {/* 1. Trust Badge */}
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50/90 border border-indigo-100/80 px-3 py-1 text-xs font-semibold text-indigo-900 shadow-2xs mb-3">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50/90 border border-indigo-100/80 px-3 py-1 text-[11px] min-[360px]:text-xs font-semibold text-indigo-900 shadow-2xs mb-3 max-w-full">
               <Users className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
-              <span>Bhopal Student Stays • Direct Owner Contact</span>
+              <span className="truncate">Bhopal Student Stays • Direct Owner Contact</span>
             </div>
 
             {/* 2. Headline */}
-            <h1 className="text-xl min-[360px]:text-2xl sm:text-3xl md:text-4xl lg:text-[40px] font-black text-slate-900 tracking-tight leading-[1.18] max-w-[74%] min-[400px]:max-w-[80%] min-[540px]:max-w-none">
+            <h1 className="text-xl min-[360px]:text-2xl sm:text-3xl md:text-4xl lg:text-[40px] font-black text-slate-900 tracking-tight leading-[1.18] min-[380px]:max-w-[76%] min-[540px]:max-w-none">
               Find Your Perfect <br />
               <span className="text-[#059669]">Student Accommodation</span>
             </h1>
 
             {/* 3. Subtitle */}
-            <p className="mt-1.5 sm:mt-2 text-[11px] min-[360px]:text-xs sm:text-sm font-medium text-slate-600 leading-relaxed max-w-[78%] min-[480px]:max-w-[85%] lg:max-w-lg">
+            <p className="mt-1.5 sm:mt-2 text-xs sm:text-sm font-medium text-slate-600 leading-relaxed min-[380px]:max-w-[78%] min-[480px]:max-w-[85%] lg:max-w-lg">
               Verified PGs. Real Photos. No Brokerage. <br />
               A Safe, Comfortable &amp; Hassle-Free Stay.
             </p>
@@ -207,7 +207,7 @@ export function MarketplaceHero() {
             </div>
 
             {/* 5. Quick Action Filter Pills */}
-            <div className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+            <div className="mt-3 flex flex-wrap items-center gap-2 pb-1">
               <button
                 type="button"
                 onClick={() => {

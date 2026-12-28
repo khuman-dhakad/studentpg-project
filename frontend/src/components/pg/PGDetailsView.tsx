@@ -21,7 +21,6 @@ import {
   Utensils,
   Snowflake,
   Car,
-  ShieldCheck,
   BatteryCharging,
   WashingMachine,
   GraduationCap,
@@ -142,11 +141,6 @@ export function PGDetailsView({ listing }: PGDetailsViewProps) {
       label: 'Parking',
       available: listing.parkingAvailable,
       icon: Car,
-    },
-    {
-      label: '24x7 Security',
-      available: listing.powerBackup || true, // baseline student security
-      icon: ShieldCheck,
     },
     {
       label: 'Power Backup',

@@ -113,8 +113,12 @@ export function OwnerHeader() {
                     <span className="text-slate-400">Status:</span>
                     {profile?.verificationStatus === 'VERIFIED' ? (
                       <OwnerVerificationBadge compact />
-                    ) : (
+                    ) : profile?.verificationStatus === 'PENDING' ? (
                       <span className="text-amber-600">Pending Verification</span>
+                    ) : profile?.verificationStatus === 'REJECTED' ? (
+                      <span className="text-rose-600">Verification Rejected</span>
+                    ) : (
+                      <span className="text-slate-500">Not Verified</span>
                     )}
                   </div>
                 </div>

@@ -80,14 +80,16 @@ export function PGCard({ pg }: PGCardProps) {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={openGallery}
-              aria-label={`View ${images.length} photos of ${pg.pgName}`}
-              className="absolute bottom-2 right-2 z-10 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs"
-            >
-              1/{images.length}
-            </button>
+            {images.length > 0 && (
+              <button
+                type="button"
+                onClick={openGallery}
+                aria-label={`View ${images.length} photos of ${pg.pgName}`}
+                className="absolute bottom-2 right-2 z-10 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs"
+              >
+                1/{images.length}
+              </button>
+            )}
           </div>
 
           <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5 gap-1.5 sm:gap-2">
