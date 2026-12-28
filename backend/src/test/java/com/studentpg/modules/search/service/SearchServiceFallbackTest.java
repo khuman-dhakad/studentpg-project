@@ -74,11 +74,43 @@ class SearchServiceFallbackTest {
         ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.forClass(Query.class);
         verify(mongoTemplate, times(2)).find(queryCaptor.capture(), eq(PG.class));
         org.bson.Document fallbackQueryDoc = queryCaptor.getAllValues().get(1).getQueryObject();
-        assertThat(fallbackQueryDoc.get("approvalStatus"))
-                .isEqualTo(com.studentpg.modules.pg.entity.ApprovalStatus.APPROVED);
-        assertThat(fallbackQueryDoc.get("published")).isNotNull();
-        assertThat(fallbackQueryDoc.get("ownerId")).isNotNull();
+        assertThat(fallbackQueryDoc.toString()).contains("approvalStatus");
+        assertThat(fallbackQueryDoc.toString()).contains("APPROVED");
+        assertThat(fallbackQueryDoc.toString()).contains("published");
+        assertThat(fallbackQueryDoc.toString()).contains("ownerId");
         assertThat(fallbackQueryDoc.toString()).contains("\\QMP+Nagar\\E");
+    }
+
+    @Test
+    void handlesMultiWordFallbackQueriesWithoutNullCriteriaCollision() {
+        when(ownerRepository.findByVerificationStatusAndActiveTrue(VerificationStatus.VERIFIED))
+                .thenReturn(List.of(verifiedOwner("owner-1")));
+
+        PG pg = new PG();
+        pg.setId("pg-2");
+        pg.setPgName("MP Nagar Scholar Stay");
+
+        when(mongoTemplate.find(any(Query.class), eq(PG.class)))
+                .thenThrow(new UncategorizedMongoDbException(
+                        "Command failed with error 27 (IndexNotFound): 'text index required for $text query'",
+                        new RuntimeException("text index required")
+                ))
+                .thenReturn(List.of(pg));
+
+        Page<PG> page = searchService.searchWithFilters(
+                "MP Nagar", "Bhopal", null, null, null, null,
+                null, null, null, null, "Single", null, null,
+                PageRequest.of(0, 10)
+        );
+
+        assertThat(page.getContent()).hasSize(1);
+        ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.forClass(Query.class);
+        verify(mongoTemplate, times(2)).find(queryCaptor.capture(), eq(PG.class));
+        org.bson.Document fallbackQueryDoc = queryCaptor.getAllValues().get(1).getQueryObject();
+        assertThat(fallbackQueryDoc.containsKey("$and")).isTrue();
+        assertThat(fallbackQueryDoc.toString()).contains("\\QMP\\E");
+        assertThat(fallbackQueryDoc.toString()).contains("\\QNagar\\E");
+        assertThat(fallbackQueryDoc.toString()).contains("SINGLE");
     }
 
     @Test

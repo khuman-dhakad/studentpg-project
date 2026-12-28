@@ -107,14 +107,18 @@ public class SearchService {
         if (pageable.getSort().isUnsorted()) {
             ((TextQuery) query).sortByScore();
         }
-        filterCriteria.forEach(query::addCriteria);
+        if (!filterCriteria.isEmpty()) {
+            query.addCriteria(new Criteria().andOperator(filterCriteria.toArray(new Criteria[0])));
+        }
         query.with(pageable);
 
         try {
             List<PG> results = mongoTemplate.find(query, PG.class);
 
             Query countQuery = TextQuery.queryText(textCriteria);
-            filterCriteria.forEach(countQuery::addCriteria);
+            if (!filterCriteria.isEmpty()) {
+                countQuery.addCriteria(new Criteria().andOperator(filterCriteria.toArray(new Criteria[0])));
+            }
 
             return PageableExecutionUtils.getPage(
                     results,
@@ -169,14 +173,14 @@ public class SearchService {
             ));
         }
 
-        Query fallbackQuery = new Query();
-        allCriteria.forEach(fallbackQuery::addCriteria);
+        Criteria combinedCriteria = new Criteria().andOperator(allCriteria.toArray(new Criteria[0]));
+
+        Query fallbackQuery = new Query(combinedCriteria);
         fallbackQuery.with(pageable);
 
         List<PG> results = mongoTemplate.find(fallbackQuery, PG.class);
 
-        Query fallbackCountQuery = new Query();
-        allCriteria.forEach(fallbackCountQuery::addCriteria);
+        Query fallbackCountQuery = new Query(combinedCriteria);
 
         return PageableExecutionUtils.getPage(
                 results,
@@ -235,8 +239,24 @@ public class SearchService {
             criteria.add(Criteria.where("laundryAvailable").is(laundry));
         }
         if (roomType != null && !roomType.isBlank()) {
-            RoomType parsedRoomType = RoomType.parse(roomType);
-            criteria.add(Criteria.where("roomType").is(parsedRoomType != null ? parsedRoomType : roomType.trim()));
+            String normalizedRoom = roomType.trim().toUpperCase(java.util.Locale.ROOT);
+            if ("SHARING".equals(normalizedRoom)) {
+                List<RoomType> sharingTypes = List.of(RoomType.DOUBLE, RoomType.TRIPLE, RoomType.FOUR_SHARING);
+                criteria.add(new Criteria().orOperator(
+                        Criteria.where("roomType").in(sharingTypes),
+                        Criteria.where("roomPricing.roomType").in(sharingTypes)
+                ));
+            } else {
+                RoomType parsedRoomType = RoomType.parse(roomType);
+                if (parsedRoomType != null) {
+                    criteria.add(new Criteria().orOperator(
+                            Criteria.where("roomType").is(parsedRoomType),
+                            Criteria.where("roomPricing.roomType").is(parsedRoomType)
+                    ));
+                } else {
+                    criteria.add(Criteria.where("roomType").is(normalizedRoom));
+                }
+            }
         }
         if (ac != null) {
             criteria.add(Criteria.where("acAvailable").is(ac));

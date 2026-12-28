@@ -5,6 +5,7 @@ import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.entity.VerificationStatus;
 import com.studentpg.modules.owner.repository.OwnerRepository;
 import com.studentpg.modules.pg.entity.ApprovalStatus;
+import com.studentpg.modules.pg.entity.Category;
 import com.studentpg.modules.pg.entity.Gender;
 import com.studentpg.modules.pg.entity.PG;
 import com.studentpg.modules.pg.repository.PGRepository;
@@ -21,6 +22,7 @@ import org.springframework.data.support.PageableExecutionUtils;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -239,48 +241,72 @@ public class StudentService {
             return Page.empty(pageable);
         }
 
-        Query query = new Query();
-        query.addCriteria(Criteria.where("approvalStatus").is(ApprovalStatus.APPROVED));
-        query.addCriteria(Criteria.where("published").ne(false));
-        query.addCriteria(Criteria.where("ownerId").in(verifiedOwnerIds));
+        List<Criteria> criteriaList = new ArrayList<>();
+        criteriaList.add(Criteria.where("approvalStatus").is(ApprovalStatus.APPROVED));
+        criteriaList.add(Criteria.where("published").ne(false));
+        criteriaList.add(Criteria.where("ownerId").in(verifiedOwnerIds));
 
         if (city != null && !city.isBlank()) {
-            query.addCriteria(Criteria.where("city").is(city.trim()));
+            criteriaList.add(Criteria.where("city").is(city.trim()));
         }
         if (category != null && !category.isBlank()) {
-            query.addCriteria(Criteria.where("category").is(category.trim()));
+            Category parsedCategory = Category.parse(category);
+            criteriaList.add(Criteria.where("category").is(parsedCategory != null ? parsedCategory : category.trim().toUpperCase(java.util.Locale.ROOT)));
         }
         if (gender != null && !gender.isBlank()) {
-            query.addCriteria(Criteria.where("gender").is(gender.trim()));
+            Gender parsedGender = Gender.parse(gender);
+            criteriaList.add(Criteria.where("gender").is(parsedGender != null ? parsedGender : gender.trim().toUpperCase(java.util.Locale.ROOT)));
         }
         if (maxRent != null && maxRent >= 0) {
-            query.addCriteria(Criteria.where("rent").lte(maxRent));
+            criteriaList.add(Criteria.where("rent").lte(maxRent));
         }
         if (minRent != null && minRent >= 0) {
-            query.addCriteria(Criteria.where("rent").gte(minRent));
+            criteriaList.add(Criteria.where("rent").gte(minRent));
         }
         if (food != null) {
-            query.addCriteria(Criteria.where("foodAvailable").is(food));
+            criteriaList.add(Criteria.where("foodAvailable").is(food));
         }
         if (wifi != null) {
-            query.addCriteria(Criteria.where("wifiAvailable").is(wifi));
+            criteriaList.add(Criteria.where("wifiAvailable").is(wifi));
         }
         if (parking != null) {
-            query.addCriteria(Criteria.where("parkingAvailable").is(parking));
+            criteriaList.add(Criteria.where("parkingAvailable").is(parking));
         }
         if (laundry != null) {
-            query.addCriteria(Criteria.where("laundryAvailable").is(laundry));
+            criteriaList.add(Criteria.where("laundryAvailable").is(laundry));
         }
         if (roomType != null && !roomType.isBlank()) {
-            query.addCriteria(Criteria.where("roomType").is(roomType.trim()));
+            String normalizedRoom = roomType.trim().toUpperCase(java.util.Locale.ROOT);
+            if ("SHARING".equals(normalizedRoom)) {
+                List<com.studentpg.modules.pg.entity.RoomType> sharingTypes = List.of(
+                        com.studentpg.modules.pg.entity.RoomType.DOUBLE,
+                        com.studentpg.modules.pg.entity.RoomType.TRIPLE,
+                        com.studentpg.modules.pg.entity.RoomType.FOUR_SHARING
+                );
+                criteriaList.add(new Criteria().orOperator(
+                        Criteria.where("roomType").in(sharingTypes),
+                        Criteria.where("roomPricing.roomType").in(sharingTypes)
+                ));
+            } else {
+                com.studentpg.modules.pg.entity.RoomType parsedRoomType = com.studentpg.modules.pg.entity.RoomType.parse(roomType);
+                if (parsedRoomType != null) {
+                    criteriaList.add(new Criteria().orOperator(
+                            Criteria.where("roomType").is(parsedRoomType),
+                            Criteria.where("roomPricing.roomType").is(parsedRoomType)
+                    ));
+                } else {
+                    criteriaList.add(Criteria.where("roomType").is(normalizedRoom));
+                }
+            }
         }
         if (ac != null) {
-            query.addCriteria(Criteria.where("acAvailable").is(ac));
+            criteriaList.add(Criteria.where("acAvailable").is(ac));
         }
         if (powerBackup != null) {
-            query.addCriteria(Criteria.where("powerBackup").is(powerBackup));
+            criteriaList.add(Criteria.where("powerBackup").is(powerBackup));
         }
 
+        Query query = new Query(new Criteria().andOperator(criteriaList.toArray(new Criteria[0])));
         query.with(pageable);
         List<PG> results = mongoTemplate.find(query, PG.class);
         Query countQuery = Query.of(query).limit(-1).skip(-1);
