@@ -6,7 +6,6 @@ import {
   Home,
   Search,
   LayoutGrid,
-  Heart,
   User,
 } from 'lucide-react';
 import { ROUTES } from '@/constants/routes';
@@ -34,11 +33,6 @@ export function BottomNav() {
       label: 'Explore',
       icon: LayoutGrid,
       href: '/search',
-    },
-    {
-      label: 'Saved',
-      icon: Heart,
-      href: '/search?saved=true',
     },
     {
       label: 'Account',

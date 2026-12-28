@@ -4,7 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import React, { useState } from 'react';
 import { ROUTES } from '@/constants/routes';
-import { MapPin, Check, Heart, Wifi, Utensils, Snowflake, Car, ChevronLeft, ChevronRight, X, MessageCircle } from 'lucide-react';
+import { MapPin, Check, Wifi, Utensils, Snowflake, Car, ChevronLeft, ChevronRight, X, MessageCircle } from 'lucide-react';
 import type { PG } from '@/types/pg.types';
 
 interface PGCardProps {
@@ -15,7 +15,6 @@ export function PGCard({ pg }: PGCardProps) {
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [imageLoadFailed, setImageLoadFailed] = useState(false);
-  const [isLiked, setIsLiked] = useState(false);
 
   const isVerified = pg.approvalStatus === 'APPROVED';
   const images = pg.images?.filter((image) => image.url) ?? [];
@@ -80,19 +79,6 @@ export function PGCard({ pg }: PGCardProps) {
                 Verified
               </div>
             )}
-
-            <button
-              type="button"
-              aria-label="Save property"
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                setIsLiked(!isLiked);
-              }}
-              className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/40 text-white shadow-2xs backdrop-blur-xs transition-colors hover:bg-black/60"
-            >
-              <Heart className={`h-3.5 w-3.5 transition-colors ${isLiked ? 'fill-rose-500 text-rose-500' : 'text-white'}`} />
-            </button>
 
             <button
               type="button"

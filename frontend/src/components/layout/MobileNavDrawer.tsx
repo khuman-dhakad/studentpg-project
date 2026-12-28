@@ -13,8 +13,6 @@ import {
   Bed,
   BedDouble,
   Users2,
-  Heart,
-  Clock,
   Settings,
   HelpCircle,
   ChevronRight,
@@ -111,18 +109,6 @@ export function MobileNavDrawer({ isOpen, onClose }: MobileNavDrawerProps) {
       href: '/search?roomType=Double',
       icon: Users2,
       iconColor: 'text-purple-500',
-    },
-    {
-      label: 'Saved',
-      href: '/search?saved=true',
-      icon: Heart,
-      iconColor: 'text-slate-700',
-    },
-    {
-      label: 'Recent Searches',
-      href: '/search',
-      icon: Clock,
-      iconColor: 'text-slate-700',
     },
   ];
 
