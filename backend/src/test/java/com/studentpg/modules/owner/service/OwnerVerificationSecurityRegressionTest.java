@@ -135,7 +135,7 @@ class OwnerVerificationSecurityRegressionTest {
             owner.setVerificationStatus(VerificationStatus.NOT_VERIFIED);
 
             authenticateOwner("host@example.com", "OWNER");
-            when(ownerRepository.findByEmail("host@example.com")).thenReturn(Optional.of(owner));
+            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.of(owner));
 
             when(cloudinaryService.uploadVerificationDocument(any())).thenReturn(Map.of(
                     "publicId", "studentpg/owner-verifications/abc-123",
@@ -178,7 +178,7 @@ class OwnerVerificationSecurityRegressionTest {
             owner.setVerificationDocumentPublicId("studentpg/owner-verifications/old-doc-999");
 
             authenticateOwner("host@example.com", "OWNER");
-            when(ownerRepository.findByEmail("host@example.com")).thenReturn(Optional.of(owner));
+            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.of(owner));
             when(cloudinaryService.uploadVerificationDocument(any())).thenReturn(Map.of(
                     "publicId", "studentpg/owner-verifications/new-doc-100",
                     "format", "png",
@@ -208,7 +208,7 @@ class OwnerVerificationSecurityRegressionTest {
             owner.setVerificationStatus(VerificationStatus.NOT_VERIFIED);
 
             authenticateOwner("host@example.com", "OWNER");
-            when(ownerRepository.findByEmail("host@example.com")).thenReturn(Optional.of(owner));
+            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.of(owner));
 
             OwnerVerificationRequest request = new OwnerVerificationRequest();
             request.setLegalName("Balwinder Singh");
@@ -237,7 +237,7 @@ class OwnerVerificationSecurityRegressionTest {
             owner.setVerificationStatus(VerificationStatus.NOT_VERIFIED);
 
             authenticateOwner("host@example.com", "OWNER");
-            when(ownerRepository.findByEmail("host@example.com")).thenReturn(Optional.of(owner));
+            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.of(owner));
 
             OwnerVerificationRequest request = new OwnerVerificationRequest();
             request.setLegalName("Balwinder Singh");
@@ -266,7 +266,7 @@ class OwnerVerificationSecurityRegressionTest {
             owner.setVerificationStatus(VerificationStatus.NOT_VERIFIED);
 
             authenticateOwner("host@example.com", "OWNER");
-            when(ownerRepository.findByEmail("host@example.com")).thenReturn(Optional.of(owner));
+            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.of(owner));
 
             OwnerVerificationRequest request = new OwnerVerificationRequest();
             request.setLegalName("Balwinder Singh");

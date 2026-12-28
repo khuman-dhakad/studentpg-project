@@ -5,12 +5,14 @@ import com.studentpg.infrastructure.email.EmailService;
 import com.studentpg.modules.admin.repository.AdminRepository;
 import com.studentpg.modules.owner.dto.request.OwnerRegisterRequest;
 import com.studentpg.modules.owner.dto.request.OwnerRegisterVerifyRequest;
+import com.studentpg.modules.owner.dto.request.UpdateOwnerProfileRequest;
 import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.repository.OwnerRepository;
 import com.studentpg.security.jwt.JwtService;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -20,7 +22,10 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.mail.MailSendException;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.client.RestClientException;
 
@@ -135,7 +140,7 @@ class OwnerRegistrationAndOtpRegressionTest {
             Owner existing = new Owner();
             existing.setEmail("verified@example.com");
             existing.setEmailVerified(true);
-            when(ownerRepository.findByEmail("verified@example.com")).thenReturn(Optional.of(existing));
+            when(ownerRepository.findByEmailIgnoreCase("verified@example.com")).thenReturn(Optional.of(existing));
 
             OwnerRegisterRequest request = new OwnerRegisterRequest(
                     "John Doe", "verified@example.com", "Password123", "9876543210", ""
@@ -158,7 +163,7 @@ class OwnerRegistrationAndOtpRegressionTest {
             unverifiedOwner.setEmail("pending@example.com");
             unverifiedOwner.setEmailVerified(false);
             unverifiedOwner.setRegistrationOtpHash("old_hash");
-            when(ownerRepository.findByEmail("pending@example.com")).thenReturn(Optional.of(unverifiedOwner));
+            when(ownerRepository.findByEmailIgnoreCase("pending@example.com")).thenReturn(Optional.of(unverifiedOwner));
 
             String result = ownerService.resendRegistrationOtp("pending@example.com");
 
@@ -175,7 +180,7 @@ class OwnerRegistrationAndOtpRegressionTest {
             unverifiedOwner.setEmail("pending@example.com");
             unverifiedOwner.setEmailVerified(false);
             unverifiedOwner.setLastOtpSentAt(System.currentTimeMillis() - 20_000L); // 20 seconds ago
-            when(ownerRepository.findByEmail("pending@example.com")).thenReturn(Optional.of(unverifiedOwner));
+            when(ownerRepository.findByEmailIgnoreCase("pending@example.com")).thenReturn(Optional.of(unverifiedOwner));
 
             assertThatThrownBy(() -> ownerService.resendRegistrationOtp("pending@example.com"))
                     .isInstanceOf(IllegalStateException.class)
@@ -194,7 +199,7 @@ class OwnerRegistrationAndOtpRegressionTest {
             unverifiedOwner.setLastOtpSentAt(System.currentTimeMillis() - 70_000L); // past cooldown
             unverifiedOwner.setOtpWindowStart(System.currentTimeMillis() - 100_000L);
             unverifiedOwner.setOtpRequestCount(5); // reached limit of 5
-            when(ownerRepository.findByEmail("pending@example.com")).thenReturn(Optional.of(unverifiedOwner));
+            when(ownerRepository.findByEmailIgnoreCase("pending@example.com")).thenReturn(Optional.of(unverifiedOwner));
 
             assertThatThrownBy(() -> ownerService.resendRegistrationOtp("pending@example.com"))
                     .isInstanceOf(IllegalStateException.class)
@@ -207,7 +212,7 @@ class OwnerRegistrationAndOtpRegressionTest {
             Owner verifiedOwner = new Owner();
             verifiedOwner.setEmail("verified@example.com");
             verifiedOwner.setEmailVerified(true);
-            when(ownerRepository.findByEmail("verified@example.com")).thenReturn(Optional.of(verifiedOwner));
+            when(ownerRepository.findByEmailIgnoreCase("verified@example.com")).thenReturn(Optional.of(verifiedOwner));
 
             assertThatThrownBy(() -> ownerService.resendRegistrationOtp("verified@example.com"))
                     .isInstanceOf(IllegalStateException.class)
@@ -247,7 +252,7 @@ class OwnerRegistrationAndOtpRegressionTest {
             // Seed with valid hash for OTP "123456"
             // hashOtp uses SHA-256
             OwnerRegisterRequest registerRequest = new OwnerRegisterRequest("Host", "host@example.com", "Password123", "9876543210", "");
-            when(ownerRepository.findByEmail("host@example.com")).thenReturn(Optional.empty());
+            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.empty());
             when(passwordEncoder.encode(anyString())).thenReturn("encodedPass");
 
             ownerService.registerOwner(registerRequest);
@@ -261,7 +266,7 @@ class OwnerRegistrationAndOtpRegressionTest {
             String generatedOtp = otpCaptor.getValue();
 
             // Now verify with generated OTP
-            when(ownerRepository.findByEmail("host@example.com")).thenReturn(Optional.of(registeredOwner));
+            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.of(registeredOwner));
             OwnerRegisterVerifyRequest verifyRequest = new OwnerRegisterVerifyRequest("host@example.com", generatedOtp);
             String verifyResult = ownerService.verifyOwnerRegistration(verifyRequest);
 
@@ -279,7 +284,7 @@ class OwnerRegistrationAndOtpRegressionTest {
             owner.setEmailVerified(false);
             owner.setRegistrationOtpHash("some_hash");
             owner.setRegistrationOtpExpiry(System.currentTimeMillis() + 600_000L);
-            when(ownerRepository.findByEmail("host@example.com")).thenReturn(Optional.of(owner));
+            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.of(owner));
 
             OwnerRegisterVerifyRequest verifyRequest = new OwnerRegisterVerifyRequest("host@example.com", "000000");
             String result = ownerService.verifyOwnerRegistration(verifyRequest);
@@ -296,7 +301,7 @@ class OwnerRegistrationAndOtpRegressionTest {
             owner.setEmailVerified(false);
             owner.setRegistrationOtpHash("some_hash");
             owner.setRegistrationOtpExpiry(System.currentTimeMillis() - 1000L); // expired 1s ago
-            when(ownerRepository.findByEmail("host@example.com")).thenReturn(Optional.of(owner));
+            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.of(owner));
 
             OwnerRegisterVerifyRequest verifyRequest = new OwnerRegisterVerifyRequest("host@example.com", "123456");
             String result = ownerService.verifyOwnerRegistration(verifyRequest);
@@ -320,7 +325,7 @@ class OwnerRegistrationAndOtpRegressionTest {
             OwnerRegisterRequest request = new OwnerRegisterRequest(
                     "Host", "host@example.com", "Password123", "9876543210", ""
             );
-            when(ownerRepository.findByEmail("host@example.com")).thenReturn(Optional.empty());
+            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.empty());
             when(passwordEncoder.encode(anyString())).thenReturn("encodedPass");
 
             assertThatThrownBy(() -> ownerService.registerOwner(request))
@@ -340,7 +345,7 @@ class OwnerRegistrationAndOtpRegressionTest {
             OwnerRegisterRequest request = new OwnerRegisterRequest(
                     "Host", "host@example.com", "Password123", "9876543210", ""
             );
-            when(ownerRepository.findByEmail("host@example.com")).thenReturn(Optional.empty());
+            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.empty());
             when(passwordEncoder.encode(anyString())).thenReturn("encodedPass");
 
             assertThatThrownBy(() -> ownerService.registerOwner(request))
@@ -348,6 +353,91 @@ class OwnerRegistrationAndOtpRegressionTest {
                     .hasMessageContaining("Unable to send verification OTP email");
 
             verify(ownerRepository, never()).save(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("BUG-013: Email Change Session Revocation & Case-Insensitive Lookup")
+    class ProfileEmailChangeTests {
+
+        @AfterEach
+        void clearSecurityContext() {
+            SecurityContextHolder.clearContext();
+        }
+
+        private void authenticate(String email) {
+            TestingAuthenticationToken auth = new TestingAuthenticationToken(email, "pw", "ROLE_OWNER");
+            auth.setAuthenticated(true);
+            SecurityContextHolder.getContext().setAuthentication(auth);
+        }
+
+        @Test
+        @DisplayName("Changing email invalidates sessions, clears verification, and sends OTP to new email")
+        void emailChangeRevokesSessionAndRequiresReVerification() {
+            Owner owner = new Owner();
+            owner.setId("owner-1");
+            owner.setName("Rahul Verma");
+            owner.setEmail("old@example.com");
+            owner.setPhone("9876543210");
+            owner.setWhatsappNumber("9876543210");
+            owner.setEmailVerified(true);
+            owner.setActive(true);
+            owner.setTokenVersion(2L);
+
+            authenticate("OLD@Example.com");
+            when(ownerRepository.findByEmailIgnoreCase("old@example.com")).thenReturn(Optional.of(owner));
+            when(ownerRepository.findByEmailIgnoreCase("new@example.com")).thenReturn(Optional.empty());
+            when(adminRepository.existsByEmailIgnoreCase("new@example.com")).thenReturn(false);
+
+            UpdateOwnerProfileRequest request = new UpdateOwnerProfileRequest();
+            request.setName("Rahul Verma");
+            request.setEmail("NEW@Example.com");
+            request.setPhone("9876543210");
+            request.setWhatsappNumber("9876543210");
+
+            String result = ownerService.updateMyProfile(request);
+
+            assertThat(result).contains("verify your new email");
+            assertThat(owner.getEmail()).isEqualTo("new@example.com");
+            assertThat(owner.isEmailVerified()).isFalse();
+            assertThat(owner.isActive()).isFalse();
+            assertThat(owner.getTokenVersion()).isEqualTo(3L);
+            assertThat(owner.getRegistrationOtpHash()).isNotBlank();
+            assertThat(owner.getRegistrationOtpExpiry()).isGreaterThan(System.currentTimeMillis());
+            verify(emailService).sendRegistrationOtpEmail(eq("new@example.com"), anyString());
+            verify(ownerRepository).save(owner);
+        }
+
+        @Test
+        @DisplayName("Changing email to another owner's email throws DuplicateKeyException (409)")
+        void emailChangeToExistingOwnerEmailThrowsDuplicateKey() {
+            Owner owner = new Owner();
+            owner.setId("owner-1");
+            owner.setEmail("old@example.com");
+            owner.setEmailVerified(true);
+            owner.setActive(true);
+            owner.setTokenVersion(1L);
+
+            Owner otherOwner = new Owner();
+            otherOwner.setId("owner-2");
+            otherOwner.setEmail("taken@example.com");
+
+            authenticate("old@example.com");
+            when(ownerRepository.findByEmailIgnoreCase("old@example.com")).thenReturn(Optional.of(owner));
+            when(ownerRepository.findByEmailIgnoreCase("taken@example.com")).thenReturn(Optional.of(otherOwner));
+            when(adminRepository.existsByEmailIgnoreCase("taken@example.com")).thenReturn(false);
+
+            UpdateOwnerProfileRequest request = new UpdateOwnerProfileRequest();
+            request.setName("Rahul Verma");
+            request.setEmail("TAKEN@example.com");
+            request.setPhone("9876543210");
+            request.setWhatsappNumber("9876543210");
+
+            assertThatThrownBy(() -> ownerService.updateMyProfile(request))
+                    .isInstanceOf(DuplicateKeyException.class)
+                    .hasMessage("Email already exists");
+            verify(ownerRepository, never()).save(any());
+            verify(emailService, never()).sendRegistrationOtpEmail(anyString(), anyString());
         }
     }
 }
