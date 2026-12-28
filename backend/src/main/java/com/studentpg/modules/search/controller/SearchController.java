@@ -19,6 +19,19 @@ public class SearchController {
 
     private final SearchService searchService;
 
+    public PagedResponse<PG> search(String q, int page, int size) {
+        Pageable pageable = PageableUtils.build(page, size, null, null);
+        Page<PG> result = searchService.search(q, pageable);
+
+        List<PG> sanitizedContent = result.getContent().stream()
+                .map(PGPublicResponseMapper::sanitizePGForPublic)
+                .toList();
+
+        return new PagedResponse<>(
+                sanitizedContent, result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages());
+    }
+
     @GetMapping
     public PagedResponse<PG> search(
             @RequestParam String q,
