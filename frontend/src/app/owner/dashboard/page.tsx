@@ -184,11 +184,13 @@ export default function OwnerDashboardPage() {
             </h2>
             <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 text-[11px] font-bold">
               {([
-                { key: 'ALL', label: `All (${stats.total})` },
-                { key: 'PENDING', label: `Pending (${stats.pending})` },
-                { key: 'APPROVED', label: `Approved (${stats.approved})` },
-                ...(stats.rejected > 0 ? [{ key: 'REJECTED', label: `Rejected (${stats.rejected})` }] : []),
-              ] as const).map((tab) => (
+                { key: 'ALL' as const, label: `All (${stats.total})` },
+                { key: 'PENDING' as const, label: `Pending (${stats.pending})` },
+                { key: 'APPROVED' as const, label: `Approved (${stats.approved})` },
+                ...(stats.rejected > 0
+                  ? [{ key: 'REJECTED' as const, label: `Rejected (${stats.rejected})` }]
+                  : []),
+              ] satisfies Array<{ key: 'ALL' | 'APPROVED' | 'PENDING' | 'REJECTED'; label: string }>).map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
