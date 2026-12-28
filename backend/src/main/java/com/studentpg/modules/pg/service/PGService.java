@@ -1,5 +1,6 @@
 package com.studentpg.modules.pg.service;
 
+import com.studentpg.common.exception.ResourceNotFoundException;
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.repository.OwnerRepository;
@@ -108,7 +109,7 @@ public class PGService {
     public String addPG(PG pg) {
 
         if (pg == null) {
-            return "PG data is required.";
+            throw new IllegalArgumentException("PG data is required.");
         }
 
         Owner owner = getAuthenticatedOwner();
@@ -122,7 +123,7 @@ public class PGService {
         }
 
         if (owner.getId() == null || owner.getId().isBlank()) {
-            return "Authenticated owner not found.";
+            throw new SecurityException("Authenticated owner not found.");
         }
         /*
          * NEVER TRUST ownerId FROM FRONTEND
@@ -151,7 +152,7 @@ ApprovalStatus.PENDING
 
         if (pg.getImages() == null || pg.getImages().size() < 3
         ) {
-            return "At least 3 images are required.";
+            throw new IllegalArgumentException("At least 3 images are required.");
         }
 
 
@@ -232,7 +233,7 @@ ApprovalStatus.PENDING
     ) {
 
         if (updatedPG == null) {
-            return "PG data is required.";
+            throw new IllegalArgumentException("PG data is required.");
         }
 
 
@@ -258,7 +259,7 @@ if (!owner.isActive()) {
                 .orElse(null);
 
         if (existingPG == null) {
-            throw new IllegalArgumentException("PG not found.");
+            throw new ResourceNotFoundException("PG not found.");
         }
 
 
@@ -299,7 +300,7 @@ if (!owner.isActive()) {
                 updatedPG.getImages() == null
                         || updatedPG.getImages().size() < 3
         ) {
-            return "At least 3 images are required.";
+            throw new IllegalArgumentException("At least 3 images are required.");
         }
 
 
@@ -747,13 +748,12 @@ if (!owner.isActive()) {
 if (!owner.isActive()) {
     throw new SecurityException("Account is disabled.");
 }
-        if (
-                !pgRepository.existsByIdAndOwnerId(
-                        id,
-                        owner.getId()
-                )
-        ) {
-            return "PG not found or access denied.";
+        PG existingPG = pgRepository
+                .findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
+
+        if (!owner.getId().equals(existingPG.getOwnerId())) {
+            throw new SecurityException("Access denied.");
         }
 
         pgRepository.deleteByIdAndOwnerId(
@@ -845,7 +845,7 @@ if (!owner.isActive()) {
                 images == null
                         || images.length == 0
         ) {
-            return "At least one image is required.";
+            throw new IllegalArgumentException("At least one image is required.");
         }
 
 
@@ -854,7 +854,7 @@ if (!owner.isActive()) {
                 .orElse(null);
 
         if (pg == null) {
-            throw new IllegalArgumentException("PG not found.");
+            throw new ResourceNotFoundException("PG not found.");
         }
 
 
@@ -867,7 +867,7 @@ if (!owner.isActive()) {
 
 
         if (pg.getImages() == null) {
-            return "PG image collection is not initialized.";
+            throw new IllegalStateException("PG image collection is not initialized.");
         }
 
 
@@ -884,7 +884,7 @@ if (!owner.isActive()) {
                         + images.length
                         > 10
         ) {
-            return "A PG can have a maximum of 10 images.";
+            throw new IllegalArgumentException("A PG can have a maximum of 10 images.");
         }
 
 
@@ -894,7 +894,7 @@ if (!owner.isActive()) {
 
 
             if (!com.studentpg.common.util.ImageValidator.isValidImage(image)) {
-                return "Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.";
+                throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.");
             }
 
 
@@ -959,7 +959,7 @@ if (!owner.isActive()) {
                 .orElse(null);
 
         if (pg == null) {
-            throw new IllegalArgumentException("PG not found.");
+            throw new ResourceNotFoundException("PG not found.");
         }
 
 
@@ -975,7 +975,7 @@ if (!owner.isActive()) {
                 pg.getImages() == null
                         || pg.getImages().isEmpty()
         ) {
-            return "No images found.";
+            throw new ResourceNotFoundException("No images found.");
         }
 
 
@@ -994,7 +994,7 @@ if (!owner.isActive()) {
 
 
         if (imageToDelete == null) {
-            return "Image not found.";
+            throw new ResourceNotFoundException("Image not found.");
         }
 
 
@@ -1050,7 +1050,7 @@ if (!owner.isActive()) {
         .findById(id)
         .orElseThrow(
                 () ->
-                        new IllegalArgumentException(
+                        new ResourceNotFoundException(
                                 "PG not found."
                         )
         );
@@ -1097,7 +1097,7 @@ if (!owner.isActive()) {
                 .orElse(null);
 
         if (pg == null) {
-            throw new IllegalArgumentException("PG not found.");
+            throw new ResourceNotFoundException("PG not found.");
         }
 
 
@@ -1124,12 +1124,12 @@ if (!owner.isActive()) {
 
 
         if (existingImage == null) {
-            return "Image not found.";
+            throw new ResourceNotFoundException("Image not found.");
         }
 
 
         if (!com.studentpg.common.util.ImageValidator.isValidImage(newImage)) {
-            return "Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.";
+            throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.");
         }
 
 

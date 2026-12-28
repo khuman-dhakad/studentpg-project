@@ -1,5 +1,6 @@
 package com.studentpg.modules.pg.service;
 
+import com.studentpg.common.exception.ResourceNotFoundException;
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.entity.VerificationStatus;
@@ -99,5 +100,69 @@ class PGServiceTest {
         assertThat(pg.getOwnerId()).isEqualTo("owner-1");
         assertThat(pg.getApprovalStatus()).isEqualTo(ApprovalStatus.PENDING);
         verify(pgRepository).save(pg);
+    }
+
+    @Test
+    void addPGThrowsIllegalArgumentWhenFewerThanThreeImages() {
+        mockAuthenticatedOwner("owner-1", "owner1@example.com", VerificationStatus.VERIFIED);
+
+        PG pg = new PG();
+        pg.setPgName("MP Nagar Stay");
+        pg.setCity("Bhopal");
+        pg.setState("MP");
+        pg.setAddress("Zone 1");
+        pg.setPincode("462011");
+        pg.setImages(List.of(image("studentpg/1"), image("studentpg/2")));
+
+        assertThatThrownBy(() -> pgService.addPG(pg))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("At least 3 images are required.");
+        verifyNoInteractions(pgRepository);
+    }
+
+    @Test
+    void deletePGThrowsNotFoundWhenMissing() {
+        mockAuthenticatedOwner("owner-1", "owner1@example.com", VerificationStatus.VERIFIED);
+        when(pgRepository.findById("missing-id")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> pgService.deletePG("missing-id"))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("PG not found.");
+    }
+
+    @Test
+    void deletePGThrowsSecurityExceptionWhenOwnedByAnotherOwner() {
+        mockAuthenticatedOwner("owner-1", "owner1@example.com", VerificationStatus.VERIFIED);
+        PG otherPg = new PG();
+        otherPg.setId("pg-2");
+        otherPg.setOwnerId("owner-2");
+        when(pgRepository.findById("pg-2")).thenReturn(Optional.of(otherPg));
+
+        assertThatThrownBy(() -> pgService.deletePG("pg-2"))
+                .isInstanceOf(SecurityException.class)
+                .hasMessage("Access denied.");
+    }
+
+    @Test
+    void uploadImagesThrowsIllegalArgumentWhenEmpty() {
+        mockAuthenticatedOwner("owner-1", "owner1@example.com", VerificationStatus.VERIFIED);
+
+        assertThatThrownBy(() -> pgService.uploadImages("pg-1", new org.springframework.web.multipart.MultipartFile[0]))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("At least one image is required.");
+    }
+
+    @Test
+    void deleteImageThrowsNotFoundWhenImageMissing() {
+        mockAuthenticatedOwner("owner-1", "owner1@example.com", VerificationStatus.VERIFIED);
+        PG pg = new PG();
+        pg.setId("pg-1");
+        pg.setOwnerId("owner-1");
+        pg.setImages(List.of(image("studentpg/1")));
+        when(pgRepository.findById("pg-1")).thenReturn(Optional.of(pg));
+
+        assertThatThrownBy(() -> pgService.deleteImage("pg-1", "studentpg/nonexistent"))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Image not found.");
     }
 }
