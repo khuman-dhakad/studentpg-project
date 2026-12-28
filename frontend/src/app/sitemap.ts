@@ -5,6 +5,8 @@ import { getAreaSeoPath, POPULAR_AREAS } from '@/data/popularAreas';
 import type { PagedResponse } from '@/types/api.types';
 import type { PG } from '@/types/pg.types';
 
+export const dynamic = 'force-dynamic';
+
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://studentpg.in').replace(/\/+$/, '');
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -35,7 +37,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
     const res = await backendClient.get<PagedResponse<PG> | PG[]>(
       `${BACKEND_ENDPOINTS.STUDENT.PGS}?page=0&size=200`,
-      { next: { revalidate: 300 } }
+      { cache: 'no-store' }
     );
     const items = Array.isArray(res) ? res : res?.content ?? [];
     listingRoutes = items

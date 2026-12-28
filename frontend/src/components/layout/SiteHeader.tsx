@@ -79,7 +79,7 @@ export function SiteHeader() {
           {/* Location Selector (matching Reference Design: ðŸ“ Bhopal â–¾) */}
           <Link
             href="/areas"
-            className="flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] min-[360px]:text-xs font-bold text-[#1E293B] hover:border-emerald-200 hover:bg-[#ECFDF5] hover:text-[#047857] transition-colors cursor-pointer"
+            className="flex shrink-0 items-center gap-0.5 min-[360px]:gap-1 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 min-[360px]:px-2.5 min-[360px]:py-1.5 text-[11px] min-[360px]:text-xs font-bold text-[#1E293B] hover:border-emerald-200 hover:bg-[#ECFDF5] hover:text-[#047857] transition-colors cursor-pointer"
             aria-label="City: Bhopal"
           >
             <MapPin className="h-3.5 w-3.5 text-[#059669] shrink-0" />

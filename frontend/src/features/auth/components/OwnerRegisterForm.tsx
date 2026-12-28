@@ -244,7 +244,6 @@ export function OwnerRegisterForm() {
       setSuccessMessage('A fresh verification code has been sent to your email.');
       setOtp('');
     } catch (error: unknown) {
-      console.error('RESEND OTP ERROR:', error);
       setGlobalError(extractErrorMessage(error));
     }
   };

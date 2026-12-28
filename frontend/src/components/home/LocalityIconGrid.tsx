@@ -60,10 +60,10 @@ export function LocalityIconGrid() {
 
             <Link
               href="/areas"
-              className="inline-flex items-center gap-1 text-xs font-bold text-[#059669] hover:text-emerald-800 transition-colors"
+              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 text-xs font-bold text-[#059669] hover:text-emerald-800 transition-colors"
             >
               <span>View All Areas</span>
-              <ChevronRight className="h-3.5 w-3.5" />
+              <ChevronRight className="h-3.5 w-3.5 shrink-0" />
             </Link>
           </div>
 

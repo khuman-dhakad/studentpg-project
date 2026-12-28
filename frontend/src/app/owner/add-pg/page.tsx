@@ -555,7 +555,7 @@ export default function AddPgPage() {
                         name="contactPhone"
                         value={form.contactPhone}
                         onChange={handleInputChange}
-                        placeholder="Enter 10-digit mobile number"
+                        placeholder="10-digit mobile number"
                         className="w-full min-w-0 bg-transparent px-3 py-2.5 text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#64748B] outline-none"
                       />
                     </div>
@@ -575,7 +575,7 @@ export default function AddPgPage() {
                         name="confirmContactPhone"
                         value={form.confirmContactPhone}
                         onChange={handleInputChange}
-                        placeholder="Re-enter 10-digit mobile"
+                        placeholder="Re-enter mobile number"
                         className="w-full min-w-0 bg-transparent px-3 py-2.5 text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-[#64748B] outline-none"
                       />
                     </div>
