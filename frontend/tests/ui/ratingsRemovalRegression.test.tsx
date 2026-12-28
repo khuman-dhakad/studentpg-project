@@ -133,33 +133,29 @@ describe('Ratings, Reviews, and Feedback Removal UI Regression Suite', () => {
         <AdminSidebar activeView="dashboard" onViewChange={handleViewChange} pendingApprovalsCount={5} />
       );
 
-      // Verify expected navigation items exist
+      // Verify expected V1 admin navigation items exist
       expect(html).toContain('Dashboard');
-      expect(html).toContain('PG Listings');
-      expect(html).toContain('Owners');
-      expect(html).toContain('Students');
-      expect(html).toContain('Approvals');
-      expect(html).toContain('Reports');
-      expect(html).toContain('Enquiries');
-      expect(html).toContain('Users');
-      expect(html).toContain('Settings');
+      expect(html).toContain('Total Listings');
+      expect(html).toContain('Pending PGs');
+      expect(html).toContain('Rejected PGs');
+      expect(html).toContain('Owners KYC');
 
-      // Verify Reviews navigation tab is completely absent
+      // Verify Reviews and removed static placeholder tabs are absent
       expect(html).not.toContain('Reviews');
       expect(html).not.toContain('reviews');
+      expect(html).not.toContain('Students');
+      expect(html).not.toContain('Reports');
+      expect(html).not.toContain('Enquiries');
+      expect(html).not.toContain('Settings');
     });
 
-    it('enforces that activeView type contract does not permit reviews', () => {
+    it('enforces that activeView type contract only permits active V1 views', () => {
       const validViews: AdminActiveView[] = [
         'dashboard',
         'pg-listings',
         'owners',
-        'students',
         'approvals',
-        'reports',
-        'enquiries',
-        'users',
-        'settings',
+        'rejected',
       ];
 
       expect(validViews).not.toContain('reviews');

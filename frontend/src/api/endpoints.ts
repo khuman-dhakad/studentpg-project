@@ -110,9 +110,6 @@ export const BACKEND_ENDPOINTS = {
 
     SUGGESTIONS: "/api/admin/pgs/suggestions",
 
-    BY_ID: (id: string) =>
-      `/api/admin/pgs/${encodeURIComponent(id)}`,
-
     OWNER_VERIFICATIONS: "/api/admin/owner-verifications",
 
     OWNER_VERIFICATION_DOCUMENT: (id: string) =>
