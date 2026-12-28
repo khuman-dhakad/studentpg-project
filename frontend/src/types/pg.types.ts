@@ -110,6 +110,16 @@ owner?: OwnerSummary | OwnerProfile | null;
 
   featuredUntil?: string | null;
 
+  published?: boolean;
+
+  ownerName?: string;
+
+  ownerPhone?: string;
+
+  ownerMaskedAadhaar?: string;
+
+  ownerVerificationStatus?: string;
+
 
   // =====================================================
   // AMENITIES

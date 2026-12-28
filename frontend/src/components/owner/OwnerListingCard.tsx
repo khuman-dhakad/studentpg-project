@@ -229,6 +229,13 @@ export function OwnerListingCard({ pg, onDelete }: OwnerListingCardProps) {
                 </span>
               )}
             </div>
+
+            {pg.approvalStatus === 'REJECTED' && (
+              <div className="mt-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-800">
+                <span className="font-black text-rose-900">Rejection Reason: </span>
+                <span>{pg.rejectionReason?.trim() || 'No reason provided. Please edit and resubmit.'}</span>
+              </div>
+            )}
           </div>
 
           {/* ACTION BUTTONS (View, Edit & Delete) */}

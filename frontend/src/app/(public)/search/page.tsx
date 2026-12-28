@@ -46,7 +46,7 @@ async function SearchResults({ searchParams }: { searchParams: Promise<Record<st
   const queryParams = new URLSearchParams({
     page: String(backendPage),
     size: String(PAGE_SIZE),
-    sortBy: sortValue === 'rent' ? 'rent' : 'rent',
+    sortBy: sortValue,
     direction,
   });
 
