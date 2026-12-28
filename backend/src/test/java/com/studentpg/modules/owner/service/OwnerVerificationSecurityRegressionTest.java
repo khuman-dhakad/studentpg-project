@@ -145,15 +145,17 @@ class OwnerVerificationSecurityRegressionTest {
 
             OwnerVerificationRequest request = new OwnerVerificationRequest();
             request.setLegalName("Balwinder Singh");
-            request.setDocumentType("PAN");
-            request.setDocumentNumber("ABCDE1234F");
+            request.setDocumentType("AADHAAR");
+            request.setDocumentNumber("123456789012");
 
             MockMultipartFile file = new MockMultipartFile(
-                    "document", "pan-card.pdf", "application/pdf", VALID_PDF_BYTES);
+                    "document", "aadhaar-card.pdf", "application/pdf", VALID_PDF_BYTES);
 
             String result = ownerService.submitVerification(request, file);
 
             assertThat(result).contains("Verification submitted successfully");
+            assertThat(owner.getVerificationDocumentType()).isEqualTo("AADHAAR");
+            assertThat(owner.getVerificationDocumentNumber()).isEqualTo("XXXX-XXXX-9012");
             assertThat(owner.getVerificationDocumentPublicId()).isEqualTo("studentpg/owner-verifications/abc-123");
             assertThat(owner.getVerificationDocumentFormat()).isEqualTo("pdf");
             assertThat(owner.getVerificationDocumentResourceType()).isEqualTo("image");
@@ -212,8 +214,8 @@ class OwnerVerificationSecurityRegressionTest {
 
             OwnerVerificationRequest request = new OwnerVerificationRequest();
             request.setLegalName("Balwinder Singh");
-            request.setDocumentType("PAN");
-            request.setDocumentNumber("ABCDE1234F");
+            request.setDocumentType("AADHAAR");
+            request.setDocumentNumber("123456789012");
 
             // Mock file with size 5MB + 1 byte
             byte[] oversizedBytes = new byte[5 * 1024 * 1024 + 1];
@@ -241,8 +243,8 @@ class OwnerVerificationSecurityRegressionTest {
 
             OwnerVerificationRequest request = new OwnerVerificationRequest();
             request.setLegalName("Balwinder Singh");
-            request.setDocumentType("PAN");
-            request.setDocumentNumber("ABCDE1234F");
+            request.setDocumentType("AADHAAR");
+            request.setDocumentNumber("123456789012");
 
             // Content-Type says application/pdf, but bytes are plain text/executable
             byte[] fakePdfBytes = "MZ...This is not a PDF".getBytes();
@@ -270,15 +272,24 @@ class OwnerVerificationSecurityRegressionTest {
 
             OwnerVerificationRequest request = new OwnerVerificationRequest();
             request.setLegalName("Balwinder Singh");
-            request.setDocumentType("PAN");
-            request.setDocumentNumber("INVALID_PAN");
+            request.setDocumentType("AADHAAR");
+            request.setDocumentNumber("INVALID_AADHAAR");
 
             MockMultipartFile file = new MockMultipartFile(
-                    "document", "pan.pdf", "application/pdf", VALID_PDF_BYTES);
+                    "document", "aadhaar.pdf", "application/pdf", VALID_PDF_BYTES);
 
             assertThatThrownBy(() -> ownerService.submitVerification(request, file))
                     .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessageContaining("Invalid PAN number");
+                    .hasMessageContaining("Invalid AADHAAR number");
+
+            OwnerVerificationRequest nonAadhaar = new OwnerVerificationRequest();
+            nonAadhaar.setLegalName("Balwinder Singh");
+            nonAadhaar.setDocumentType("PAN");
+            nonAadhaar.setDocumentNumber("ABCDE1234F");
+
+            assertThatThrownBy(() -> ownerService.submitVerification(nonAadhaar, file))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Only Aadhaar verification is supported");
         }
     }
 

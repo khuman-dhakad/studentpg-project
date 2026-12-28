@@ -389,25 +389,11 @@ public class OwnerService {
         }
 
         private void validateDocumentNumber(String documentType, String documentNumber) {
-                String pattern = switch (documentType) {
-                        case "AADHAAR" -> "\\d{12}";
-                        case "PAN" -> "[A-Z]{5}\\d{4}[A-Z]";
-                        case "PASSPORT" -> "[A-Z]\\d{7}";
-                        case "DRIVING_LICENSE" -> "[A-Z]{2}\\d{2}\\d{4}\\d{7}";
-                        case "VOTER_ID" -> "[A-Z]{3}\\d{7}";
-                        default -> throw new IllegalArgumentException("Please select a supported identity document.");
-                };
-
-                if (!documentNumber.matches(pattern)) {
-                        String format = switch (documentType) {
-                                case "AADHAAR" -> "12 digits";
-                                case "PAN" -> "5 letters, 4 digits, then 1 letter (example: ABCDE1234F)";
-                                case "PASSPORT" -> "1 letter followed by 7 digits";
-                                case "DRIVING_LICENSE" -> "2 state letters, 2 digits, 4 year digits, then 7 digits";
-                                case "VOTER_ID" -> "3 letters followed by 7 digits";
-                                default -> "the correct format";
-                        };
-                        throw new IllegalArgumentException("Invalid " + documentType.replace('_', ' ') + " number. Use " + format + ".");
+                if (!"AADHAAR".equals(documentType)) {
+                        throw new IllegalArgumentException("Only Aadhaar verification is supported.");
+                }
+                if (!documentNumber.matches("\\d{12}")) {
+                        throw new IllegalArgumentException("Invalid AADHAAR number. Use 12 digits.");
                 }
         }
 
