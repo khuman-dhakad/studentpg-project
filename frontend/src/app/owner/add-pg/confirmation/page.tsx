@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CheckCircle2, ArrowRight, PlusCircle, ShieldCheck } from 'lucide-react';
 import { ROUTES } from '@/constants/routes';
+import { BackButton } from '@/components/common/BackButton';
 
 export const metadata: Metadata = {
   title: 'Property Submitted',
@@ -10,7 +11,10 @@ export const metadata: Metadata = {
 
 export default function AddPgConfirmationPage() {
   return (
-    <div className="flex min-h-[calc(100vh-140px)] items-center justify-center bg-white px-4 py-12 antialiased">
+    <div className="flex min-h-[calc(100vh-140px)] flex-col items-center justify-center bg-white px-4 py-8 antialiased">
+      <div className="mb-4 w-full max-w-xl">
+        <BackButton fallbackHref={ROUTES.OWNER.DASHBOARD} label="Back to Dashboard" />
+      </div>
       <section
         className="w-full max-w-xl rounded-2xl border border-emerald-100 p-8 text-center shadow-xs sm:p-10"
         style={{ background: 'linear-gradient(180deg, #F0FDF4 0%, #FFFFFF 38%)' }}

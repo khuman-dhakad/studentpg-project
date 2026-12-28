@@ -10,16 +10,40 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isFilterPage = pathname === '/filter';
   const isPgDetails = pathname?.startsWith('/pg/');
-  const isOwnerRoute = pathname?.startsWith('/owner');
-  const isAdminRoute = pathname?.startsWith('/admin');
+  const isAuthPage =
+    pathname === '/owner/login' ||
+    pathname === '/owner/register' ||
+    pathname === '/owner/forgot-password' ||
+    pathname === '/admin/login';
+  const isOwnerPanelRoute =
+    pathname === '/owner/dashboard' ||
+    pathname === '/owner/add-pg' ||
+    pathname?.startsWith('/owner/add-pg/') ||
+    pathname?.startsWith('/owner/edit-pg') ||
+    pathname === '/owner/settings' ||
+    pathname === '/owner/profile';
+  const isAdminPanelRoute = pathname?.startsWith('/admin') && pathname !== '/admin/login';
+  const showBottomNav = !isOwnerPanelRoute && !isAdminPanelRoute && pathname !== '/admin/login';
 
-  if (isFilterPage || isOwnerRoute || isAdminRoute) return <>{children}</>;
+  if (isOwnerPanelRoute || isAdminPanelRoute || pathname === '/admin/login') {
+    return <>{children}</>;
+  }
+
+  if (isAuthPage || isFilterPage) {
+    return (
+      <>
+        {children}
+        {showBottomNav && <BottomNav />}
+      </>
+    );
+  }
 
   if (isPgDetails) {
     return (
       <>
         {children}
         <SiteFooter />
+        <BottomNav />
       </>
     );
   }

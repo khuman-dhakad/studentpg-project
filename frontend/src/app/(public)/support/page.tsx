@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ROUTES } from '@/constants/routes';
 import { Home, KeyRound, Building2, ArrowRight, ShieldCheck, CheckCircle2, Zap } from 'lucide-react';
+import { BackButton } from '@/components/common/BackButton';
 
 const supportTopics = [
   {
@@ -28,7 +29,10 @@ const supportTopics = [
 
 export default function SupportPage() {
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8 space-y-10 antialiased">
+    <main className="mx-auto max-w-6xl px-4 py-8 pb-24 sm:px-6 sm:py-12 lg:px-8 space-y-6 sm:space-y-10 antialiased">
+      <div>
+        <BackButton fallbackHref="/" />
+      </div>
 
       {/* HERO */}
       <section

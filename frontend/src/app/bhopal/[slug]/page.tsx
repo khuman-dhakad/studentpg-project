@@ -5,6 +5,7 @@ import { ChevronRight, Info, MapPin } from 'lucide-react';
 import { backendClient } from '@/api/backendClient';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
 import { PGCard } from '@/components/pg/PGCard';
+import { BackButton } from '@/components/common/BackButton';
 import {
   getAreaBySlug,
   getAreaSearchQuery,
@@ -102,14 +103,17 @@ export default async function BhopalAreaSeoPage({
   };
 
   return (
-    <main className="min-h-screen bg-[#f8fafc] pb-20 antialiased">
+    <main className="min-h-screen bg-[#f8fafc] pb-24 antialiased">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd).replace(/</g, '\\u003c') }}
       />
 
       <div className="border-b border-slate-200/80 bg-white">
-        <div className="mx-auto max-w-5xl px-4 py-7 sm:px-6">
+        <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-7">
+          <div className="mb-3">
+            <BackButton fallbackHref="/areas" />
+          </div>
           <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-slate-500">
             <Link href="/" className="hover:text-emerald-700">Home</Link>
             <ChevronRight className="h-3.5 w-3.5 text-slate-400" />

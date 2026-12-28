@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { LogIn, UserPlus, ShieldCheck, ArrowRight, Building2 } from 'lucide-react';
 import { ROUTES } from '@/constants/routes';
+import { BackButton } from '@/components/common/BackButton';
 
 export const metadata: Metadata = {
   title: 'List Your Property — StudentPG Bhopal',
@@ -11,10 +12,13 @@ export const metadata: Metadata = {
 export default function ListPropertyEntryPage() {
   return (
     <main
-      className="min-h-[calc(100vh-140px)] px-4 py-12 sm:py-16 antialiased"
+      className="min-h-[calc(100vh-140px)] px-4 pt-6 pb-24 sm:py-12 antialiased"
       style={{ background: 'radial-gradient(ellipse 90% 60% at 50% 0%, #F0FDF4 0%, #FFFFFF 70%)' }}
     >
       <div className="mx-auto max-w-3xl">
+        <div className="mb-6">
+          <BackButton fallbackHref="/" />
+        </div>
         <div className="text-center">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-black uppercase tracking-widest text-emerald-700">
             <Building2 className="h-3.5 w-3.5" />

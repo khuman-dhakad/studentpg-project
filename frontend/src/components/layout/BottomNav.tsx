@@ -50,7 +50,9 @@ export function BottomNav() {
         const isActive =
           href === ROUTES.HOME
             ? pathname === '/'
-            : pathname === href || pathname.startsWith(`${href}/`) || (href === ROUTES.AREAS && pathname.startsWith('/bhopal/'));
+            : href === ROUTES.OWNER.LOGIN || href === ROUTES.OWNER.DASHBOARD
+              ? pathname.startsWith('/owner') || pathname === ROUTES.OWNER.ENTRY
+              : pathname === href || pathname.startsWith(`${href}/`) || (href === ROUTES.AREAS && pathname.startsWith('/bhopal/'));
 
         return (
           <Link

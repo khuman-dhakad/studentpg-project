@@ -16,6 +16,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { ROUTES } from '@/constants/routes';
+import { BackButton } from '@/components/common/BackButton';
 
 export const metadata: Metadata = {
   title: 'How It Works',
@@ -91,8 +92,11 @@ export default function HowItWorksPage() {
   ];
 
   return (
-    <main className="min-h-screen bg-slate-50 py-8 sm:py-12 px-4 sm:px-6 lg:px-8 antialiased">
-      <div className="max-w-7xl mx-auto space-y-12 sm:space-y-16">
+    <main className="min-h-screen bg-slate-50 py-8 pb-24 sm:py-12 px-4 sm:px-6 lg:px-8 antialiased">
+      <div className="max-w-7xl mx-auto space-y-8 sm:space-y-16">
+        <div>
+          <BackButton fallbackHref="/" />
+        </div>
 
         {/* HERO SECTION */}
         <div className="bg-white rounded-3xl p-6 sm:p-12 border border-slate-200/80 shadow-xs grid lg:grid-cols-12 gap-8 items-center text-center lg:text-left">

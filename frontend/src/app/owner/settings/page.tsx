@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   User, 
   KeyRound, 
@@ -19,6 +20,7 @@ import {
 // RTK Query Hooks
 import { useSessionQuery } from '@/features/auth/api/authApi';
 import { OwnerVerificationModal } from '@/components/owner/OwnerVerificationModal';
+import { BackButton } from '@/components/common/BackButton';
 
 type TabType = 'Profile Settings' | 'Change Password' | 'Verification' | 'Account & Security';
 
@@ -171,7 +173,10 @@ export default function OwnerSettingsPage() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8 antialiased">
+    <div className="max-w-6xl mx-auto space-y-6 sm:space-y-8 antialiased">
+      <div>
+        <BackButton fallbackHref="/owner/dashboard" />
+      </div>
       {/* Header */}
       <div>
         <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">Account Settings</h1>
@@ -484,8 +489,9 @@ export default function OwnerSettingsPage() {
                 ) : canSubmitVerification ? (
                   <button
                     type="button"
+                    aria-haspopup="dialog"
                     onClick={() => setIsVerificationModalOpen(true)}
-                    className="mt-5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-black text-white shadow-md shadow-emerald-100 transition-all hover:bg-emerald-700"
+                    className="mt-5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-black text-white shadow-md shadow-emerald-100 transition-all hover:bg-emerald-700 cursor-pointer"
                   >
                     {verificationStatus === 'REJECTED' ? 'Restart Verification' : 'Start Verification'}
                   </button>
@@ -683,12 +689,13 @@ export default function OwnerSettingsPage() {
         </section>
       </div>
 
-      {isVerificationModalOpen && (
+      {isVerificationModalOpen && typeof document !== 'undefined' && createPortal(
         <OwnerVerificationModal
           status={session?.profile?.verificationStatus ?? 'NOT_VERIFIED'}
           rejectionReason={session?.profile?.verificationRejectionReason}
           onClose={() => setIsVerificationModalOpen(false)}
-        />
+        />,
+        document.body
       )}
     </div>
   );

@@ -1,16 +1,17 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
-import { 
-  Users, 
-  Building, 
-  MapPin, 
-  ShieldCheck, 
-  Tag, 
-  Search, 
-  Lock, 
+import {
+  Users,
+  Building,
+  MapPin,
+  ShieldCheck,
+  Tag,
+  Search,
+  Lock,
   Headphones,
-  ChevronRight 
+  ChevronRight
 } from 'lucide-react';
+import { BackButton } from '@/components/common/BackButton';
 
 export const metadata: Metadata = {
   title: 'About Us',
@@ -74,7 +75,10 @@ export default function AboutUsPage() {
 
   return (
     <main className="min-h-screen bg-white py-8 sm:py-14 px-4 sm:px-6 lg:px-8 antialiased">
-      <div className="max-w-7xl mx-auto space-y-12 sm:space-y-20">
+      <div className="max-w-7xl mx-auto space-y-10 sm:space-y-16">
+        <div>
+          <BackButton fallbackHref="/" />
+        </div>
         
         {/* HERO SECTION */}
         <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-center">

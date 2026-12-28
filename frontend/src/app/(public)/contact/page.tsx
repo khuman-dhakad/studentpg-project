@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Image from 'next/image';
 import { Phone, Mail, MapPin, Send, ChevronDown, ChevronUp, Lock } from 'lucide-react';
+import { BackButton } from '@/components/common/BackButton';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
 import { BACKEND_API_URL } from '@/constants/config';
 import { useEffect } from 'react';
@@ -96,7 +97,10 @@ export default function ContactUsPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-50/50 py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-12 antialiased">
+    <div className="min-h-[100dvh] bg-white py-6 pb-24 sm:py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-8 sm:space-y-12 antialiased">
+      <div>
+        <BackButton fallbackHref="/" />
+      </div>
       
       {/* HEADER & FORM CONTAINER */}
       <div className="grid lg:grid-cols-12 gap-8 items-start">

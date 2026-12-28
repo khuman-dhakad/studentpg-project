@@ -221,7 +221,7 @@ export function PGDetailsView({ listing }: PGDetailsViewProps) {
   const isVerified = listing.approvalStatus === 'APPROVED';
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 antialiased pb-28 md:pb-32">
+    <div className="min-h-screen bg-slate-50 text-slate-900 antialiased pb-40 md:pb-32">
       {/* =========================================================
           A. COMPACT HEADER (Matches Reference Top Navbar)
       ========================================================== */}
