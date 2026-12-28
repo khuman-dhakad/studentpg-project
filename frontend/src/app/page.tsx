@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'StudentPG — Find Verified PGs, Hostels & Student Rooms in Bhopal',
   description:
-    'Search 50,000+ verified student accommodations in Bhopal. Zero brokerage, instant WhatsApp direct host connect, authentic photos, and transparent deposits in MP Nagar, Indrapuri, Kolar Road & MANIT.',
+    'Search verified student PGs, hostels, and rooms in Bhopal. Zero brokerage, direct phone and WhatsApp owner contact, authentic photos, and transparent deposits in MP Nagar, Indrapuri, Kolar Road & near MANIT.',
   openGraph: {
     title: 'StudentPG — Verified Student Accommodations in Bhopal',
     description:

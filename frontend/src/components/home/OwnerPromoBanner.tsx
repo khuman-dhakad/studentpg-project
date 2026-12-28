@@ -63,7 +63,7 @@ export function OwnerPromoBanner() {
                 Are you a PG Owner?
               </h3>
               <p className="mt-0.5 text-xs text-slate-600 font-medium leading-relaxed">
-                List your property and reach thousands of students across Bhopal.
+                List your property and connect directly with students searching in Bhopal.
               </p>
             </div>
           </div>

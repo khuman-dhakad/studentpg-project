@@ -79,7 +79,7 @@ export default function HowItWorksPage() {
     {
       num: '4',
       title: 'Go Live in Bhopal',
-      desc: 'Your property goes live and becomes discoverable to thousands of students.',
+      desc: 'Your property goes live and becomes discoverable to students searching across Bhopal.',
       icon: CheckCircle2,
     },
     {

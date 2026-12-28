@@ -97,7 +97,7 @@ export function MarketplaceHero() {
             {/* 1. Trust Badge */}
             <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50/90 border border-indigo-100/80 px-3 py-1 text-xs font-semibold text-indigo-900 shadow-2xs mb-3">
               <Users className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
-              <span>Trusted by 50,000+ Students</span>
+              <span>Bhopal Student Stays • Direct Owner Contact</span>
             </div>
 
             {/* 2. Headline */}

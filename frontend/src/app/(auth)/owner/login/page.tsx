@@ -70,10 +70,10 @@ export default function OwnerLoginPage() {
         <div className="max-w-7xl mx-auto px-4 md:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 md:gap-12 w-full md:w-auto justify-items-center">
             {[
-              { val: '50K+', label: 'Happy Students', icon: Users },
-              { val: '10K+', label: 'Verified PGs', icon: Home },
-              { val: '100+', label: 'Areas Covered', icon: Globe },
-              { val: '24/7', label: 'Helpline Active', icon: Headphones }
+              { val: 'Zero', label: 'Brokerage Fee', icon: Users },
+              { val: 'Verified', label: 'Owner KYC & Listings', icon: Home },
+              { val: 'Bhopal', label: 'Student Localities', icon: Globe },
+              { val: 'Direct', label: 'Call & WhatsApp Leads', icon: Headphones }
             ].map((stat, i) => (
               <div key={i} className="flex items-center gap-3">
                 <stat.icon className="w-5 h-5 text-emerald-600 shrink-0" />

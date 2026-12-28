@@ -254,7 +254,7 @@ export default function AddPgPage() {
             <span className="text-[11px] font-black uppercase tracking-widest text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-100 inline-block mb-3">HOST ONBOARDING</span>
             <h1 className="text-3xl sm:text-4xl font-black text-slate-950 tracking-tight leading-tight">
               List Your PG, <br />
-              <span className="text-emerald-600">Reach Thousands of Students</span>
+              <span className="text-emerald-600">Connect Directly with Students</span>
             </h1>
             <p className="mt-3 text-slate-500 text-xs sm:text-sm font-medium leading-relaxed max-w-sm">
               Complete our structured 6-stage verification wizard to showcase your property directly to authenticated student leads in Bhopal.
@@ -563,7 +563,7 @@ export default function AddPgPage() {
               <h3 className="text-sm font-black text-slate-950 tracking-tight mb-4">Why List on StudentPG?</h3>
               <div className="space-y-4">
                 {[
-                  { icon: <TrendingUp className="w-4 h-4" />, color: 'bg-emerald-50 text-emerald-600 border-emerald-100', title: 'High Visibility', desc: 'Your PG will be visible to thousands of students actively searching.' },
+                  { icon: <TrendingUp className="w-4 h-4" />, color: 'bg-emerald-50 text-emerald-600 border-emerald-100', title: 'High Visibility', desc: 'Your approved PG is discoverable to students searching in Bhopal.' },
                   { icon: <ShieldCheck className="w-4 h-4" />, color: 'bg-emerald-50 text-emerald-600 border-emerald-100', title: 'Trusted Platform', desc: 'We verify every listing to maintain quality and trust.' },
                   { icon: <MessageSquare className="w-4 h-4" />, color: 'bg-slate-50 text-slate-700 border-slate-200', title: 'Direct Contact', desc: 'Students can contact you directly via call or WhatsApp.' },
                   { icon: <Tv className="w-4 h-4" />, color: 'bg-emerald-50 text-emerald-600 border-emerald-100', title: 'Grow Your Business', desc: 'Get more inquiries and increase your bookings.' },

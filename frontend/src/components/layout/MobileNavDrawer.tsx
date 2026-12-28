@@ -242,7 +242,7 @@ export function MobileNavDrawer({ isOpen, onClose }: MobileNavDrawerProps) {
             <div className="mt-2 space-y-1 text-[11px] font-semibold text-slate-600">
               <div className="flex items-center gap-1.5">
                 <Check className="h-3.5 w-3.5 text-[#059669] shrink-0" />
-                <span>Reach thousands of students</span>
+                <span>Reach students across Bhopal</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <Check className="h-3.5 w-3.5 text-[#059669] shrink-0" />

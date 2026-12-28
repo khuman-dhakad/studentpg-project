@@ -14,7 +14,7 @@ import {
 
 export const metadata: Metadata = {
   title: 'About Us',
-  description: 'Learn about StudentPG, India’s trusted student accommodation discovery platform.',
+  description: 'Learn about StudentPG, a Bhopal-focused student accommodation discovery platform.',
 };
 
 export default function AboutUsPage() {
@@ -22,20 +22,20 @@ export default function AboutUsPage() {
     {
       icon: <Users className="w-5 h-5 text-emerald-600" />,
       bg: 'bg-emerald-50',
-      value: '50K+',
-      label: 'Happy Students',
+      value: 'Direct',
+      label: 'Owner Phone & WhatsApp',
     },
     {
       icon: <Building className="w-5 h-5 text-emerald-600" />,
       bg: 'bg-emerald-50',
-      value: '10K+',
-      label: 'Verified PGs',
+      value: 'Verified',
+      label: 'Aadhaar KYC & Listings',
     },
     {
       icon: <MapPin className="w-5 h-5 text-emerald-600" />,
       bg: 'bg-emerald-50',
-      value: '100+',
-      label: 'Local Areas',
+      value: 'Bhopal',
+      label: 'Key Student Localities',
     },
   ];
 
@@ -211,7 +211,7 @@ export default function AboutUsPage() {
                 We understand the challenges students face while searching for a PG in a new city. That's why we built a platform that is transparent, easy to use, and focused on trust.
               </p>
               <p className="text-xs sm:text-sm font-semibold text-slate-500 leading-relaxed">
-                From a small beginning, we are growing every day with the support of thousands of students and PG owners across India.
+                Starting in Bhopal, we are building a transparent discovery experience for students and PG owners across key student localities.
               </p>
             </div>
 
