@@ -210,15 +210,6 @@ export function MarketplaceHero() {
             <div className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
               <button
                 type="button"
-                onClick={() => router.push('/search')}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:border-emerald-300 hover:bg-emerald-50/50 hover:text-emerald-800 transition-all shrink-0 cursor-pointer"
-              >
-                <MapPin className="h-3.5 w-3.5 text-emerald-600" />
-                <span>Near Me</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => {
                   const el = document.getElementById('popular-areas');
                   if (el) el.scrollIntoView({ behavior: 'smooth' });
