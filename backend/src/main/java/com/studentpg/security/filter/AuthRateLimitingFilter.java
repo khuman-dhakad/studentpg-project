@@ -16,7 +16,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -105,25 +108,44 @@ public class AuthRateLimitingFilter extends OncePerRequestFilter {
 
     /**
      * Resolves client IP address safely:
-     * Reads X-Forwarded-For ONLY when the direct peer address is an identified trusted proxy.
+     * Walks X-Forwarded-For right-to-left ONLY when the direct peer is a configured trusted proxy,
+     * returning the first untrusted hop so attackers cannot spoof leftmost header values.
      */
     public String resolveClientIp(HttpServletRequest request) {
         String remoteAddr = request.getRemoteAddr();
         if (remoteAddr == null || remoteAddr.isBlank()) {
             return "unknown";
         }
+        String cleanRemote = remoteAddr.trim();
 
-        if (isTrustedProxy(remoteAddr)) {
-            String xForwardedFor = request.getHeader("X-Forwarded-For");
-            if (xForwardedFor != null && !xForwardedFor.isBlank()) {
-                String firstIp = xForwardedFor.split(",")[0].trim();
-                if (!firstIp.isBlank()) {
-                    return firstIp;
+        if (!isTrustedProxy(cleanRemote)) {
+            return cleanRemote;
+        }
+
+        List<String> hops = new ArrayList<>();
+        Enumeration<String> headers = request.getHeaders("X-Forwarded-For");
+        if (headers != null) {
+            for (String header : Collections.list(headers)) {
+                if (header == null || header.isBlank()) {
+                    continue;
+                }
+                for (String part : header.split(",")) {
+                    String candidate = part.trim();
+                    if (!candidate.isBlank()) {
+                        hops.add(candidate);
+                    }
                 }
             }
         }
 
-        return remoteAddr;
+        for (int i = hops.size() - 1; i >= 0; i--) {
+            String hop = hops.get(i);
+            if (!isTrustedProxy(hop)) {
+                return hop;
+            }
+        }
+
+        return hops.isEmpty() ? cleanRemote : hops.get(0);
     }
 
     public boolean isTrustedProxy(String remoteAddr) {
@@ -141,7 +163,7 @@ public class AuthRateLimitingFilter extends OncePerRequestFilter {
         }
         try {
             java.net.InetAddress addr = java.net.InetAddress.getByName(clean);
-            if (addr.isLoopbackAddress() || addr.isSiteLocalAddress()) {
+            if (addr.isLoopbackAddress()) {
                 return true;
             }
         } catch (Exception ignored) {
