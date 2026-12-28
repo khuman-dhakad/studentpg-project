@@ -14,4 +14,5 @@ public interface OwnerRepository extends MongoRepository<Owner, String> {
     Optional<Owner> findByEmailIgnoreCase(String email);
     boolean existsByEmailIgnoreCase(String email);
     List<Owner> findByVerificationStatus(VerificationStatus verificationStatus);
+    List<Owner> findByVerificationStatusAndActiveTrue(VerificationStatus verificationStatus);
 }

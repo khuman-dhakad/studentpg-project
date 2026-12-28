@@ -7,7 +7,6 @@ import type { OwnerProfile } from './owner.types';
 export interface OwnerSummary {
   id: string;
   name: string;
-  email: string;
   phone: string;
   whatsappNumber: string;
   verified: boolean;

@@ -132,6 +132,10 @@ public class AdminService {
         throw new IllegalArgumentException("Verification document not found.");
     }
 
+        @CacheEvict(
+                value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+                allEntries = true
+        )
         public String approveOwnerVerification(String ownerId) {
                 Owner owner = getOwnerForVerificationReview(ownerId);
                 owner.setVerificationStatus(VerificationStatus.VERIFIED);
@@ -143,6 +147,10 @@ public class AdminService {
                 return "Owner verification approved successfully.";
         }
 
+        @CacheEvict(
+                value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+                allEntries = true
+        )
         public String rejectOwnerVerification(String ownerId, String reason) {
                 if (reason == null || reason.isBlank()) {
                         throw new IllegalArgumentException("Rejection reason is required.");

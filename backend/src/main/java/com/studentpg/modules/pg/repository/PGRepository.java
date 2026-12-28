@@ -60,6 +60,11 @@ ApprovalStatus approvalStatus
             Pageable pageable
     );
 
+    Page<PG> findByApprovalStatusAndOwnerIdIn(
+            ApprovalStatus approvalStatus,
+            List<String> ownerIds,
+            Pageable pageable
+    );
 
     Optional<PG> findByIdAndApprovalStatus(
             String id,
@@ -79,6 +84,12 @@ ApprovalStatus approvalStatus
             Pageable pageable
     );
 
+    Page<PG> findByApprovalStatusAndCityAndOwnerIdIn(
+            ApprovalStatus approvalStatus,
+            String city,
+            List<String> ownerIds,
+            Pageable pageable
+    );
 
     Page<PG> findByApprovalStatusAndGender(
             ApprovalStatus approvalStatus,
@@ -86,10 +97,23 @@ ApprovalStatus approvalStatus
             Pageable pageable
     );
 
+    Page<PG> findByApprovalStatusAndGenderAndOwnerIdIn(
+            ApprovalStatus approvalStatus,
+            Gender gender,
+            List<String> ownerIds,
+            Pageable pageable
+    );
 
     Page<PG> findByApprovalStatusAndRentLessThanEqual(
             ApprovalStatus approvalStatus,
             BigDecimal rent,
+            Pageable pageable
+    );
+
+    Page<PG> findByApprovalStatusAndRentLessThanEqualAndOwnerIdIn(
+            ApprovalStatus approvalStatus,
+            BigDecimal rent,
+            List<String> ownerIds,
             Pageable pageable
     );
 

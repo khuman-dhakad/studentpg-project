@@ -4,7 +4,6 @@ public class OwnerSummaryResponse {
 
     private String id;
     private String name;
-    private String email;
     private String phone;
     private String whatsappNumber;
     private boolean verified;
@@ -12,17 +11,12 @@ public class OwnerSummaryResponse {
     public OwnerSummaryResponse() {
     }
 
-    public OwnerSummaryResponse(String id, String name, String email, String phone, String whatsappNumber) {
+    public OwnerSummaryResponse(String id, String name, String phone,
+                                String whatsappNumber, boolean verified) {
         this.id = id;
         this.name = name;
-        this.email = email;
         this.phone = phone;
         this.whatsappNumber = whatsappNumber;
-    }
-
-    public OwnerSummaryResponse(String id, String name, String email, String phone,
-                                String whatsappNumber, boolean verified) {
-        this(id, name, email, phone, whatsappNumber);
         this.verified = verified;
     }
 
@@ -40,14 +34,6 @@ public class OwnerSummaryResponse {
 
     public void setName(String name) {
         this.name = name;
-    }
-
-    public String getEmail() {
-        return email;
-    }
-
-    public void setEmail(String email) {
-        this.email = email;
     }
 
     public String getPhone() {

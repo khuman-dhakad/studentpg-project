@@ -46,10 +46,10 @@ class PGPublicResponseMapperTest {
         assertNotNull(response.getOwner());
         assertEquals("owner-1", response.getOwner().getId());
         assertEquals("Thakur Nikhil", response.getOwner().getName());
-        assertEquals("tn8673436@gmail.com", response.getOwner().getEmail());
         assertEquals("8604325848", response.getOwner().getPhone());
         assertEquals("8604325848", response.getOwner().getWhatsappNumber());
         assertThrows(NoSuchMethodException.class, () -> OwnerSummaryResponse.class.getMethod("getPassword"));
+        assertThrows(NoSuchMethodException.class, () -> OwnerSummaryResponse.class.getMethod("getEmail"));
 
         // Verify sensitive admin audit and moderation fields are NOT exposed to public students
         org.junit.jupiter.api.Assertions.assertNull(response.getApprovedBy(), "Public response must not expose admin email");

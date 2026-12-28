@@ -54,10 +54,9 @@ public class PGPublicResponseMapper {
             response.setOwner(new OwnerSummaryResponse(
                     owner.getId(),
                     owner.getName(),
-                    owner.getEmail(),
                     phone,
                     whatsappNumber,
-                        owner.getVerificationStatus() == VerificationStatus.VERIFIED
+                    owner.getVerificationStatus() == VerificationStatus.VERIFIED
             ));
         }
 
