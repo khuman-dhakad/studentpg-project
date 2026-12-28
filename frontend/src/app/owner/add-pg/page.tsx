@@ -9,163 +9,331 @@ import { CONFIG } from '@/constants/config';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
 import { useSessionQuery } from '@/features/auth/api/authApi';
 import { uploadImageToCloudinary } from '@/lib/cloudinary';
-import { 
-  Tv, 
-  ShieldCheck, 
-  TrendingUp, 
-  HelpCircle, 
-  MessageSquare,
-  ChevronRight,
+import type { PropertyType, RoomPriceEntry, RoomTypeValue } from '@/types/pg.types';
+import {
+  ShieldCheck,
   ArrowRight,
   ArrowLeft,
   Upload,
   CheckCircle2,
   Trash2,
-  Save
+  Pencil,
+  Save,
+  Utensils,
+  Wifi,
+  Snowflake,
+  Car,
+  WashingMachine,
+  BatteryCharging,
+  HelpCircle,
 } from 'lucide-react';
 
 const STEPS = [
-  { id: 1, label: 'Basic Details', desc: 'Provide core information about your PG.' },
-  { id: 2, label: 'Amenities', desc: 'Select the facilities provided.' },
-  { id: 3, label: 'Location', desc: 'Specify exact address & destination.' },
-  { id: 4, label: 'Photos', desc: `Upload high-quality images (Min ${CONFIG.MIN_IMAGE_COUNT}).` },
-  { id: 5, label: 'Pricing', desc: 'Set up rent and structure.' },
-  { id: 6, label: 'Preview & Submit', desc: 'Review all data before submitting.' }
+  { id: 1, label: 'Basic & KYC', desc: 'Property info, contact, Aadhaar, Bhopal address & room rents.' },
+  { id: 2, label: 'Amenities', desc: 'Select the facilities available at your property.' },
+  { id: 3, label: 'Images', desc: `Upload at least ${CONFIG.MIN_IMAGE_COUNT} clear property photos.` },
+  { id: 4, label: 'Recheck', desc: 'Review and edit all details before submitting.' },
+] as const;
+
+const ROOM_TYPES: Array<{ value: RoomTypeValue; label: string; placeholder: string }> = [
+  { value: 'SINGLE', label: 'Single Room (₹/month)', placeholder: 'e.g. 9000' },
+  { value: 'DOUBLE', label: 'Double Sharing (₹/month)', placeholder: 'e.g. 6500' },
+  { value: 'TRIPLE', label: 'Triple Sharing (₹/month)', placeholder: 'e.g. 5000' },
+  { value: 'FOUR_SHARING', label: 'Four Sharing (₹/month)', placeholder: 'e.g. 4200' },
 ];
+
+const AMENITY_OPTIONS = [
+  { key: 'foodAvailable', label: 'Food / Meals', icon: Utensils },
+  { key: 'wifiAvailable', label: 'Wi-Fi', icon: Wifi },
+  { key: 'acAvailable', label: 'AC Rooms', icon: Snowflake },
+  { key: 'parkingAvailable', label: 'Parking', icon: Car },
+  { key: 'laundryAvailable', label: 'Laundry', icon: WashingMachine },
+  { key: 'powerBackup', label: 'Power Backup', icon: BatteryCharging },
+] as const;
+
+type AmenityKey = (typeof AMENITY_OPTIONS)[number]['key'];
 
 interface ImageObject {
   publicId: string;
   url: string;
 }
 
+interface AddPgFormState {
+  pgName: string;
+  propertyType: PropertyType;
+  category: 'BOYS' | 'GIRLS' | 'CO_LIVING' | 'HOSTEL';
+  gender: 'MALE' | 'FEMALE' | 'UNISEX';
+  contactPhone: string;
+  confirmContactPhone: string;
+  aadhaarNumber: string;
+  description: string;
+  address: string;
+  landmark: string;
+  city: string;
+  state: string;
+  pincode: string;
+  singleRent: string;
+  doubleRent: string;
+  tripleRent: string;
+  fourSharingRent: string;
+  securityDeposit: string;
+  noticePeriod: string;
+  foodAvailable: boolean;
+  wifiAvailable: boolean;
+  parkingAvailable: boolean;
+  laundryAvailable: boolean;
+  acAvailable: boolean;
+  powerBackup: boolean;
+}
+
+const INITIAL_FORM: AddPgFormState = {
+  pgName: '',
+  propertyType: 'PG',
+  category: 'HOSTEL',
+  gender: 'MALE',
+  contactPhone: '',
+  confirmContactPhone: '',
+  aadhaarNumber: '',
+  description: '',
+  address: '',
+  landmark: '',
+  city: 'Bhopal',
+  state: 'Madhya Pradesh',
+  pincode: '',
+  singleRent: '',
+  doubleRent: '',
+  tripleRent: '',
+  fourSharingRent: '',
+  securityDeposit: '0',
+  noticePeriod: '1 Month',
+  foodAvailable: false,
+  wifiAvailable: false,
+  parkingAvailable: false,
+  laundryAvailable: false,
+  acAvailable: false,
+  powerBackup: false,
+};
+
+function cleanPhone(value: string) {
+  let digits = value.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    digits = digits.slice(2);
+  }
+  return digits.slice(0, 10);
+}
+
+function maskAadhaar(value: string) {
+  const digits = value.replace(/\D/g, '');
+  if (digits.length < 4) return 'XXXX-XXXX-XXXX';
+  return `XXXX-XXXX-${digits.slice(-4)}`;
+}
+
+function buildRoomPricing(form: AddPgFormState): RoomPriceEntry[] {
+  const mapping: Array<{ roomType: RoomTypeValue; raw: string }> = [
+    { roomType: 'SINGLE', raw: form.singleRent },
+    { roomType: 'DOUBLE', raw: form.doubleRent },
+    { roomType: 'TRIPLE', raw: form.tripleRent },
+    { roomType: 'FOUR_SHARING', raw: form.fourSharingRent },
+  ];
+  return mapping
+    .filter((item) => item.raw.trim() !== '' && Number(item.raw) > 0)
+    .map((item) => ({ roomType: item.roomType, rent: Number(item.raw) }));
+}
+
 export default function AddPgPage() {
   const router = useRouter();
   const { data: session, isLoading: isSessionLoading } = useSessionQuery(undefined, {
-    pollingInterval: 15000,
     refetchOnFocus: true,
     refetchOnReconnect: true,
   });
-  const [loading, setLoading] = useState(false);
-  const [currentStep, setCurrentStep] = useState(1);
-  const [message, setMessage] = useState('');
-  
-  // Dynamic Form State
-  const [form, setForm] = useState({
-    pgName: '',
-    description: '',
-    gender: 'MALE',
-    roomType: 'SINGLE',
-    category: '', 
-    // Amenities
-    foodAvailable: false,
-    wifiAvailable: false,
-    parkingAvailable: false,
-    laundryAvailable: false,
-    acAvailable: false,
-    powerBackup: false,
-    // Location
-    address: '',
-    city: '',
-    state: '',
-    pincode: '',
-    landmark: '',
-    // Pricing
-    rent: '',
-    securityDeposit: '',
-    noticePeriod: '1 Month',
-  });
 
-  // State for handling 3+ images locally for preview before upload
+  const [form, setForm] = useState<AddPgFormState>(INITIAL_FORM);
+  const [currentStep, setCurrentStep] = useState<number>(1);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [infoMessage, setInfoMessage] = useState('');
+
   const verificationStatus = session?.profile?.verificationStatus ?? 'NOT_VERIFIED';
 
-  // EFFECT: Load draft data if exists on page mount
+  // Restore saved draft (excluding sensitive Aadhaar number)
   useEffect(() => {
     const savedDraft = localStorage.getItem('pg_form_draft');
     if (savedDraft) {
       try {
-        const parsedDraft = JSON.parse(savedDraft);
-        setForm(parsedDraft.form);
-        setCurrentStep(parsedDraft.currentStep || 1);
-        setMessage('Loaded your previously saved draft!');
-      } catch (e) {
-        console.error("Error parsing draft data", e);
+        const parsed = JSON.parse(savedDraft);
+        if (parsed?.form && typeof parsed.form === 'object') {
+          setForm((prev) => ({
+            ...prev,
+            ...parsed.form,
+            aadhaarNumber: '',
+          }));
+          if (typeof parsed.currentStep === 'number' && parsed.currentStep >= 1 && parsed.currentStep <= 4) {
+            setCurrentStep(parsed.currentStep);
+          }
+          setInfoMessage('Loaded your saved draft. Please re-enter Aadhaar if not yet verified.');
+        }
+      } catch {
+        // Ignore malformed localStorage drafts
       }
     }
   }, []);
 
-  // Function to Handle Saving Draft Localized
+  // Pre-fill mobile from session profile if empty
+  useEffect(() => {
+    const profilePhone = session?.profile?.phone;
+    if (profilePhone && /^[6-9]\d{9}$/.test(profilePhone)) {
+      setForm((prev) => ({
+        ...prev,
+        contactPhone: prev.contactPhone || profilePhone,
+        confirmContactPhone: prev.confirmContactPhone || profilePhone,
+      }));
+    }
+  }, [session?.profile?.phone]);
+
+  const handleInputChange = (
+    e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
+  ) => {
+    const { name, value } = e.target;
+    setErrorMessage('');
+    if (name === 'contactPhone' || name === 'confirmContactPhone') {
+      setForm((prev) => ({ ...prev, [name]: cleanPhone(value) }));
+      return;
+    }
+    if (name === 'aadhaarNumber') {
+      const digits = value.replace(/\D/g, '').slice(0, 12);
+      setForm((prev) => ({ ...prev, aadhaarNumber: digits }));
+      return;
+    }
+    if (name === 'pincode') {
+      setForm((prev) => ({ ...prev, pincode: value.replace(/\D/g, '').slice(0, 6) }));
+      return;
+    }
+    setForm((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const toggleAmenity = (key: AmenityKey) => {
+    setForm((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
   const handleSaveDraft = () => {
     try {
-      const draftData = {
-        form,
-        currentStep
-      };
-      localStorage.setItem('pg_form_draft', JSON.stringify(draftData));
-      setMessage('Draft saved successfully! Redirecting...');
-      
-      // Redirect to dashboard after a brief delay
-      setTimeout(() => {
-        router.push(ROUTES.OWNER.DASHBOARD);
-      }, 1500);
+      // Never store Aadhaar number in localStorage
+      const safeForm = { ...form, aadhaarNumber: '' };
+      localStorage.setItem(
+        'pg_form_draft',
+        JSON.stringify({ form: safeForm, currentStep })
+      );
+      setInfoMessage('Draft saved locally (Aadhaar number is never stored in browser storage).');
     } catch {
-      setMessage('Failed to save draft locally.');
+      setErrorMessage('Failed to save draft locally.');
     }
   };
 
-  const handleInputChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    const { name, value } = e.target;
-    setForm(prev => ({ ...prev, [name]: value }));
-  };
-
-  const handleCheckboxChange = (name: string, checked: boolean) => {
-    setForm(prev => ({ ...prev, [name]: checked }));
-  };
-
-  // Image Selection & Validation
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      const filesArray = Array.from(e.target.files);
-      setSelectedFiles(prev => [...prev, ...filesArray]);
-
-      const filePreviews = filesArray.map(file => URL.createObjectURL(file));
-      setPreviews(prev => [...prev, ...filePreviews]);
+    if (!e.target.files) return;
+    setErrorMessage('');
+    const incoming = Array.from(e.target.files);
+    if (selectedFiles.length + incoming.length > CONFIG.MAX_IMAGE_COUNT) {
+      setErrorMessage(`You can upload a maximum of ${CONFIG.MAX_IMAGE_COUNT} images.`);
+      return;
     }
+    setSelectedFiles((prev) => [...prev, ...incoming]);
+    const nextPreviews = incoming.map((file) => URL.createObjectURL(file));
+    setPreviews((prev) => [...prev, ...nextPreviews]);
+    e.target.value = '';
   };
 
   const removeImage = (index: number) => {
-    setSelectedFiles(prev => prev.filter((_, i) => i !== index));
-    setPreviews(prev => prev.filter((_, i) => i !== index));
+    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
+    setPreviews((prev) => {
+      const target = prev[index];
+      if (target) URL.revokeObjectURL(target);
+      return prev.filter((_, i) => i !== index);
+    });
   };
 
-  // Step Navigation Controllers
+  const validateStep1 = (): string | null => {
+    if (!form.pgName.trim() || form.pgName.trim().length < 2) {
+      return 'Please enter a valid PG / Property name.';
+    }
+    if (!/^[6-9]\d{9}$/.test(form.contactPhone)) {
+      return 'Please enter a valid 10-digit Indian Contact Number.';
+    }
+    if (form.contactPhone !== form.confirmContactPhone) {
+      return 'Contact Number and Confirm Mobile Number must match.';
+    }
+    if (verificationStatus !== 'VERIFIED' || form.aadhaarNumber.trim() !== '') {
+      if (!/^\d{12}$/.test(form.aadhaarNumber)) {
+        return 'Please enter a valid 12-digit Aadhaar Number.';
+      }
+    }
+    if (!form.address.trim()) {
+      return 'Please enter the full property address.';
+    }
+    if (!form.landmark.trim()) {
+      return 'Please enter a nearby landmark in Bhopal.';
+    }
+    if (!/^\d{6}$/.test(form.pincode)) {
+      return 'Please enter a valid 6-digit pincode.';
+    }
+    if (buildRoomPricing(form).length === 0) {
+      return 'Please enter genuine monthly rent for at least one room type.';
+    }
+    if (Number(form.securityDeposit) < 0 || Number.isNaN(Number(form.securityDeposit))) {
+      return 'Security deposit must be 0 or greater.';
+    }
+    return null;
+  };
+
+  const goToStep = (targetStep: number) => {
+    setErrorMessage('');
+    setInfoMessage('');
+    setCurrentStep(Math.min(Math.max(targetStep, 1), 4));
+  };
+
   const nextStep = () => {
-    if (currentStep === 4 && selectedFiles.length < CONFIG.MIN_IMAGE_COUNT) {
-      setMessage(`Please upload at least ${CONFIG.MIN_IMAGE_COUNT} images to proceed.`);
+    setErrorMessage('');
+    setInfoMessage('');
+    if (currentStep === 1) {
+      const err = validateStep1();
+      if (err) {
+        setErrorMessage(err);
+        return;
+      }
+    }
+    if (currentStep === 3 && selectedFiles.length < CONFIG.MIN_IMAGE_COUNT) {
+      setErrorMessage(`Please upload at least ${CONFIG.MIN_IMAGE_COUNT} property images to proceed.`);
       return;
     }
-    setMessage('');
-    setCurrentStep(prev => Math.min(prev + 1, 6));
+    setCurrentStep((prev) => Math.min(prev + 1, 4));
   };
 
   const prevStep = () => {
-    setMessage('');
-    setCurrentStep(prev => Math.max(prev - 1, 1));
+    setErrorMessage('');
+    setInfoMessage('');
+    setCurrentStep((prev) => Math.max(prev - 1, 1));
   };
 
-  // Final Form Submission Pipeline
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    setErrorMessage('');
+    setInfoMessage('');
+
+    const step1Err = validateStep1();
+    if (step1Err) {
+      setErrorMessage(step1Err);
+      setCurrentStep(1);
+      return;
+    }
     if (selectedFiles.length < CONFIG.MIN_IMAGE_COUNT) {
-      setMessage(`Error: A minimum of ${CONFIG.MIN_IMAGE_COUNT} images are required before final submission.`);
-      setCurrentStep(4);
+      setErrorMessage(`A minimum of ${CONFIG.MIN_IMAGE_COUNT} images is required before submitting.`);
+      setCurrentStep(3);
       return;
     }
 
     setLoading(true);
-    setMessage('');
-    
     let uploadedImages: ImageObject[] = [];
     try {
       uploadedImages = await Promise.all(
@@ -174,422 +342,747 @@ export default function AddPgPage() {
           return { publicId: res.publicId, url: res.url };
         })
       );
-      
+
+      const roomPricing = buildRoomPricing(form);
+      const lowestRent = Math.min(...roomPricing.map((entry) => entry.rent));
+
       const payload = {
-        ...form,
-        rent: Number(form.rent),
-        securityDeposit: Number(form.securityDeposit),
+        pgName: form.pgName.trim(),
+        propertyType: form.propertyType,
+        category: form.category,
+        gender: form.gender,
+        roomType: roomPricing[0].roomType,
+        roomPricing,
+        rent: lowestRent,
+        securityDeposit: Number(form.securityDeposit || 0),
+        noticePeriod: form.noticePeriod,
+        description: form.description.trim(),
+        address: form.address.trim(),
+        landmark: form.landmark.trim(),
+        city: form.city.trim() || 'Bhopal',
+        state: form.state.trim() || 'Madhya Pradesh',
+        pincode: form.pincode.trim(),
+        foodAvailable: form.foodAvailable,
+        wifiAvailable: form.wifiAvailable,
+        parkingAvailable: form.parkingAvailable,
+        laundryAvailable: form.laundryAvailable,
+        acAvailable: form.acAvailable,
+        powerBackup: form.powerBackup,
         images: uploadedImages,
+        contactPhone: form.contactPhone,
+        confirmContactPhone: form.confirmContactPhone,
+        ...(form.aadhaarNumber ? { aadhaarNumber: form.aadhaarNumber } : {}),
       };
-      
-      const response = await fetch(BACKEND_ENDPOINTS.PGS.OWNER_LISTINGS, { 
-        method: 'POST', 
-        headers: { 'Content-Type': 'application/json' }, 
+
+      const response = await fetch(BACKEND_ENDPOINTS.PGS.OWNER_LISTINGS, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify(payload) 
+        body: JSON.stringify(payload),
       });
-      
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || 'Failed to create PG listing.');
-      
-      // Clear draft upon successful live submission
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data?.message || 'Failed to submit property listing.');
+      }
+
       localStorage.removeItem('pg_form_draft');
-      
-      setMessage('Listing submitted successfully! Redirecting to Dashboard...');
-      setTimeout(() => {
-        router.push(ROUTES.OWNER.DASHBOARD);
-      }, 2000);
-      
+      router.push(ROUTES.OWNER.ADD_PG_CONFIRMATION);
     } catch (error: unknown) {
       if (uploadedImages.length > 0) {
-        // Attempt cleanup of newly uploaded images that could not be associated with a PG
         try {
           await Promise.allSettled(
-            uploadedImages.map(img =>
+            uploadedImages.map((img) =>
               fetch(`/api/owner/pgs/images/unassigned?publicId=${encodeURIComponent(img.publicId)}`, {
                 method: 'DELETE',
-                credentials: 'include'
+                credentials: 'include',
               })
             )
           );
-        } catch (cleanupErr) {
-          console.warn('Failed to clean up unassigned images:', cleanupErr);
+        } catch {
+          // Non-blocking cleanup failure
         }
       }
-      const message = error instanceof Error ? error.message : 'Could not create listing. Please try again.';
-      setMessage(message);
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Could not create listing. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
   };
 
   if (isSessionLoading) {
-    return <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-500">Loading owner session...</div>;
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-500">
+        Loading owner session...
+      </div>
+    );
   }
 
-  return (
-    <div className="min-h-screen bg-slate-50 pb-16 pt-6 sm:py-12 antialiased">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6">
+  const roomPricingSummary = buildRoomPricing(form);
+  const selectedAmenities = AMENITY_OPTIONS.filter((option) => form[option.key]);
 
+  return (
+    <div className="min-h-screen bg-slate-50 pb-16 pt-6 sm:py-10 antialiased">
+      <div className="mx-auto max-w-5xl px-4 sm:px-6">
         {verificationStatus !== 'VERIFIED' && (
-          <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
               <div>
-                <p className="text-xs font-black text-amber-950">You can submit your PG now (status: Pending Approval)</p>
+                <p className="text-xs font-black text-amber-950">
+                  Submit your property now — Status will be Pending Verification
+                </p>
                 <p className="mt-0.5 text-[11px] font-medium text-amber-800">
-                  Your listing will become visible to students only after both your owner Aadhaar verification and PG listing approval are completed.
+                  Your Aadhaar number is stored securely masked. The listing becomes publicly visible once our team approves both your owner verification and the listing.
                 </p>
               </div>
             </div>
-            <Link href="/owner/settings" className="shrink-0 rounded-xl bg-amber-700 px-4 py-2 text-center text-[11px] font-bold text-white transition hover:bg-amber-800">
-              Complete Verification
+            <Link
+              href="/owner/settings"
+              className="shrink-0 rounded-xl bg-amber-700 px-4 py-2 text-center text-[11px] font-bold text-white transition hover:bg-amber-800"
+            >
+              Upload KYC Doc
             </Link>
           </div>
         )}
-        
-        {/* ============ HERO BANNER SECTION ============ */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center bg-white rounded-3xl p-6 md:p-12 border border-slate-200/80 shadow-xs mb-12">
-          <div>
-            <span className="text-[11px] font-black uppercase tracking-widest text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-100 inline-block mb-3">HOST ONBOARDING</span>
-            <h1 className="text-3xl sm:text-4xl font-black text-slate-950 tracking-tight leading-tight">
-              List Your PG, <br />
-              <span className="text-emerald-600">Connect Directly with Students</span>
-            </h1>
-            <p className="mt-3 text-slate-500 text-xs sm:text-sm font-medium leading-relaxed max-w-sm">
-              Complete our structured 6-stage verification wizard to showcase your property directly to authenticated student leads in Bhopal.
-            </p>
-          </div>
-          <div className="relative w-full h-48 sm:h-56 flex justify-center items-center">
-            <Image src="/list your pg.png" alt="List your PG illustration" fill className="object-contain" priority />
-          </div>
+
+        {/* Header */}
+        <div className="mb-6 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs">
+          <span className="inline-block rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1 text-[11px] font-black uppercase tracking-widest text-emerald-700">
+            Add Property • Bhopal
+          </span>
+          <h1 className="mt-2.5 text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">
+            Register Your Property in <span className="text-[#059669]">3 Simple Steps</span>
+          </h1>
+          <p className="mt-1.5 text-xs font-medium text-slate-500 sm:text-sm">
+            Fill in basic details, choose amenities, upload {CONFIG.MIN_IMAGE_COUNT} photos, then recheck everything before submitting.
+          </p>
         </div>
 
-        {/* ============ DYNAMIC PROGRESS TRACKER BLOCK ============ */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 mb-8">
-          <div className="hidden md:flex justify-between items-center relative px-6 py-2">
-            <div className="absolute top-1/2 left-10 right-10 h-[2px] bg-slate-100 -translate-y-1/2 -z-10" />
-            {STEPS.map((step) => (
-              <div key={step.id} className="flex flex-col items-center gap-2 bg-white px-4 relative z-10">
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs border-2 transition-all ${
-                  step.id === currentStep ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs' :
-                  step.id < currentStep ? 'bg-emerald-50 border-emerald-500 text-emerald-600' : 'bg-white border-slate-200 text-slate-400'
-                }`}>
-                  {step.id < currentStep ? '✓' : step.id}
-                </div>
-                <span className={`text-xs font-extrabold tracking-tight ${step.id === currentStep ? 'text-emerald-700' : 'text-slate-400'}`}>
-                  {step.label}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          {/* Mobile Linear Steps */}
-          <div className="md:hidden flex items-center justify-between px-2">
-            <div className="flex items-center gap-3">
-              <span className="w-7 h-7 bg-emerald-600 rounded-full text-white font-bold text-xs flex items-center justify-center">{currentStep}</span>
-              <div>
-                <p className="text-xs font-black text-slate-900">{STEPS[currentStep - 1].label}</p>
-                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Stage {currentStep} of 6</p>
-              </div>
-            </div>
-            <ChevronRight className="w-5 h-5 text-slate-400" />
-          </div>
-        </div>
-
-        {/* ============ MAIN INTERACTIVE WORKSPACE ============ */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-          
-          <div className="lg:col-span-2 bg-white rounded-3xl border border-slate-100 shadow-sm p-6 sm:p-8">
-            <div className="border-b border-slate-100 pb-5 mb-6 flex justify-between items-center">
-              <div>
-                <h2 className="text-lg font-black text-slate-900 tracking-tight">{currentStep}. {STEPS[currentStep - 1].label}</h2>
-                <p className="text-xs text-slate-400 font-semibold mt-0.5">{STEPS[currentStep - 1].desc}</p>
-              </div>
-              {/* Contextual Draft Saving Trigger for quick desktop use */}
-              {currentStep > 1 && (
-                <button type="button" onClick={handleSaveDraft} className="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 bg-emerald-50 px-2.5 py-1.5 rounded-lg transition-all cursor-pointer" title="Save current progress as draft">
-                  <Save className="w-3.5 h-3.5" /> Save Draft
+        {/* 4-Stage Stepper (3 Input Steps + Step 4 Recheck) */}
+        <div className="mb-6 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+          <div className="grid grid-cols-4 gap-2 sm:gap-4">
+            {STEPS.map((step) => {
+              const isActive = currentStep === step.id;
+              const isCompleted = currentStep > step.id;
+              return (
+                <button
+                  key={step.id}
+                  type="button"
+                  onClick={() => {
+                    if (step.id < currentStep) goToStep(step.id);
+                  }}
+                  className={`flex flex-col items-center rounded-xl p-2 text-center transition ${
+                    isActive
+                      ? 'bg-emerald-50 ring-1 ring-emerald-200'
+                      : isCompleted
+                        ? 'cursor-pointer hover:bg-slate-50'
+                        : 'cursor-default opacity-60'
+                  }`}
+                >
+                  <span
+                    className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-black ${
+                      isActive || isCompleted
+                        ? 'bg-[#059669] text-white'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {isCompleted ? '✓' : step.id}
+                  </span>
+                  <span className="mt-1 text-[10px] font-bold text-slate-800 sm:text-xs">
+                    {step.label}
+                  </span>
                 </button>
-              )}
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          {/* Main Form Card */}
+          <form
+            onSubmit={currentStep === 4 ? handleSubmit : (e) => e.preventDefault()}
+            className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-7 lg:col-span-2"
+          >
+            <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="text-lg font-black text-slate-900">
+                  Step {currentStep}: {STEPS[currentStep - 1].label}
+                </h2>
+                <p className="mt-0.5 text-xs font-medium text-slate-500">
+                  {STEPS[currentStep - 1].desc}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveDraft}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>Save Draft</span>
+              </button>
             </div>
 
-            {message && (
-              <div className={`mb-6 p-4 rounded-xl text-xs sm:text-sm font-semibold border ${
-                message.includes('successfully') || message.includes('Loaded') ? 'bg-emerald-50 border-emerald-100 text-emerald-700' : 'bg-rose-50 border-rose-100 text-rose-700'
-              }`}>
-                {message}
+            {errorMessage && (
+              <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+                {errorMessage}
               </div>
             )}
 
-            <form onSubmit={currentStep === 6 ? handleSubmit : (e) => e.preventDefault()} className="space-y-6">
-              
-              {/* STAGE 1: BASIC DETAILS */}
-              {currentStep === 1 && (
-                <div className="space-y-5 animate-fadeIn">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-black text-slate-800 tracking-wide">PG Name <span className="text-rose-500">*</span></label>
-                      <input required type="text" name="pgName" value={form.pgName} onChange={handleInputChange} placeholder="e.g. Stanza Living Boston House" className="w-full text-xs font-semibold px-4 py-3 border border-slate-200 rounded-xl bg-slate-50/50 outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10 transition-all" />
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-black text-slate-800 tracking-wide">PG Category <span className="text-rose-500">*</span></label>
-                      <select required name="category" value={form.category} onChange={handleInputChange} className="w-full text-xs font-semibold px-4 py-3 border border-slate-200 rounded-xl bg-slate-50/50 outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10 transition-all cursor-pointer">
-                        <option value="">Select Category</option>
-                        <option value="BOYS">Boys PG</option>
-                        <option value="GIRLS">Girls PG</option>
-                        <option value="CO_LIVING">Co-Living</option>
-                        <option value="HOSTEL">Hostel</option>
-                      </select>
-                    </div>
-                  </div>
+            {infoMessage && (
+              <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
+                {infoMessage}
+              </div>
+            )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-black text-slate-800 tracking-wide">Suitable For <span className="text-rose-500">*</span></label>
-                      <div className="flex items-center gap-4 mt-2 text-xs font-bold text-slate-700">
-                        {[
-                            { value: "MALE", label: "Boys" },
-                            { value: "FEMALE", label: "Girls" },
-                            { value: "UNISEX", label: "Unisex" }
-                          ].map((item) => (
-                            <label
-                              key={item.value}
-                              className="flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <input
-                                type="radio"
-                                name="gender"
-                                checked={form.gender === item.value}
-                                onChange={() =>
-                                  setForm({
-                                    ...form,
-                                    gender: item.value
-                                  })
-                                }
-                                className="w-3.5 h-3.5 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                              />
-                              {item.label}
-                            </label>
-                          ))}
-                      </div>
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-black text-slate-800 tracking-wide">Room Type Configuration <span className="text-rose-500">*</span></label>
-                      <select name="roomType" value={form.roomType} onChange={handleInputChange} className="w-full text-xs font-semibold px-4 py-3 border border-slate-200 rounded-xl bg-slate-50/50 outline-none transition-all">
-                        <option value="SINGLE">Single Sharing</option>
-                        <option value="DOUBLE">Double Sharing</option>
-                        <option value="TRIPLE">Triple Sharing</option>
-                        <option value="FOUR_SHARING">Four Sharing</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-black text-slate-800 tracking-wide">PG Description <span className="text-rose-500">*</span></label>
-                    <textarea required name="description" maxLength={500} value={form.description} onChange={handleInputChange} placeholder="Give distinct highlights of your PG (rules, landmarks, timings, restriction if any)..." rows={4} className="w-full text-xs font-semibold px-4 py-3 border border-slate-200 rounded-xl bg-slate-50/50 outline-none resize-none transition-all" />
-                  </div>
-                </div>
-              )}
-
-              {/* STAGE 2: AMENITIES MATRIX */}
-              {currentStep === 2 && (
-                <div className="grid grid-cols-2 gap-4 animate-fadeIn">
-                  {[
-                    { id: 'foodAvailable', label: 'Catering / Meals' },
-                    { id: 'wifiAvailable', label: 'High-speed Wi-Fi' },
-                    { id: 'parkingAvailable', label: 'Reserved Parking' },
-                    { id: 'laundryAvailable', label: 'Washing Machine / Laundry' },
-                    { id: 'acAvailable', label: 'Air Conditioner (AC)' },
-                    { id: 'powerBackup', label: '24x7 Power Backup' },
-                  ].map((amenity) => (
-                    <label key={amenity.id} className={`flex items-center gap-3 p-4 border rounded-2xl cursor-pointer transition-all ${
-                      form[amenity.id as keyof typeof form] ? 'border-emerald-600 bg-emerald-50/40 text-emerald-800' : 'border-slate-100 bg-slate-50/30 hover:bg-slate-50'
-                    }`}>
-                      <input type="checkbox" checked={!!form[amenity.id as keyof typeof form]} onChange={(e) => handleCheckboxChange(amenity.id, e.target.checked)} className="rounded text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer" />
-                      <span className="text-xs font-bold text-slate-800">{amenity.label}</span>
+            {/* STEP 1: BASIC & VERIFICATION DETAILS */}
+            {currentStep === 1 && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="text-xs font-black text-slate-800">
+                      PG / Property Name <span className="text-rose-500">*</span>
                     </label>
-                  ))}
-                </div>
-              )}
-
-              {/* STAGE 3: LOCATION ENGINE */}
-              {currentStep === 3 && (
-                <div className="space-y-4 animate-fadeIn">
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-black text-slate-800 tracking-wide">Street Address <span className="text-rose-500">*</span></label>
-                    <input required type="text" name="address" value={form.address} onChange={handleInputChange} placeholder="House No, Building name, Street name" className="w-full text-xs font-semibold px-4 py-3 border border-slate-200 rounded-xl bg-slate-50/50 outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10" />
+                    <input
+                      type="text"
+                      name="pgName"
+                      value={form.pgName}
+                      onChange={handleInputChange}
+                      placeholder="e.g. Sunrise Boys PG"
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
+                    />
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <input required type="text" name="city" value={form.city} onChange={handleInputChange} placeholder="City" className="w-full text-xs font-semibold px-4 py-3 border border-slate-200 rounded-xl bg-slate-50/50 outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10" />
-                    <input required type="text" name="state" value={form.state} onChange={handleInputChange} placeholder="State" className="w-full text-xs font-semibold px-4 py-3 border border-slate-200 rounded-xl bg-slate-50/50 outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10" />
-                    <input required type="text" name="pincode" value={form.pincode} onChange={handleInputChange} placeholder="Pincode" className="w-full text-xs font-semibold px-4 py-3 border border-slate-200 rounded-xl bg-slate-50/50 outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10" />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-black text-slate-800 tracking-wide">Nearby Landmark <span className="text-rose-500">*</span></label>
-                    <input required type="text" name="landmark" value={form.landmark} onChange={handleInputChange} placeholder="e.g. Near Metro Station Gate No. 2" className="w-full text-xs font-semibold px-4 py-3 border border-slate-200 rounded-xl bg-slate-50/50 outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10" />
-                  </div>
-                </div>
-              )}
-
-              {/* STAGE 4: PHOTOS DISPATCHER */}
-              {currentStep === 4 && (
-                <div className="space-y-4 animate-fadeIn">
-                  <div className="border-2 border-dashed border-slate-200 rounded-2xl p-6 bg-slate-50/30 hover:bg-slate-50/70 transition-all flex flex-col items-center justify-center relative cursor-pointer">
-                    <input type="file" multiple accept="image/*" onChange={handleFileChange} className="absolute inset-0 opacity-0 cursor-pointer" />
-                    <Upload className="w-8 h-8 text-emerald-600 mb-2" />
-                    <p className="text-xs font-bold text-slate-700">Click or Drag images here to upload</p>
-                    <p className="text-[10px] text-slate-400 mt-1 font-semibold">Mandatory: Please upload at least {CONFIG.MIN_IMAGE_COUNT} high-resolution images</p>
-                  </div>
-
-                  {previews.length > 0 && (
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2">
-                      {previews.map((src, index) => (
-                        <div key={index} className="relative aspect-square border border-slate-100 rounded-xl overflow-hidden group shadow-sm">
-                          <Image src={src} alt={`Preview ${index + 1}`} fill className="object-cover" />
-                          <button type="button" onClick={() => removeImage(index)} className="absolute top-1 right-1 p-1.5 bg-rose-600 rounded-lg text-white opacity-90 hover:opacity-100 transition-opacity cursor-pointer">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="absolute bottom-1 left-1 bg-slate-950/70 px-1.5 py-0.5 rounded text-[9px] font-bold text-white uppercase tracking-wider">
-                            Img {index + 1}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="bg-slate-50 p-3 rounded-xl flex items-center gap-2">
-                    <div className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold text-white ${previews.length >= CONFIG.MIN_IMAGE_COUNT ? 'bg-emerald-500' : 'bg-amber-500'}`}>
-                      {previews.length >= CONFIG.MIN_IMAGE_COUNT ? '✓' : '!'}
-                    </div>
-                    <p className="text-[11px] font-bold text-slate-600">
-                      Current Count: <span className="text-emerald-700 font-extrabold">{previews.length}</span> images loaded.
-                      {previews.length < CONFIG.MIN_IMAGE_COUNT && ` (Need ${CONFIG.MIN_IMAGE_COUNT - previews.length} more)`}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {/* STAGE 5: PRICING */}
-              {currentStep === 5 && (
-                <div className="space-y-4 animate-fadeIn">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-black text-slate-800 tracking-wide">Monthly Rent Amount (₹) <span className="text-rose-500">*</span></label>
-                      <input required type="number" name="rent" value={form.rent} onChange={handleInputChange} placeholder="e.g. 8500" className="w-full text-xs font-semibold px-4 py-3 border border-slate-200 rounded-xl bg-slate-50/50 outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10" />
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-black text-slate-800 tracking-wide">Security Deposit (₹) <span className="text-rose-500">*</span></label>
-                      <input required type="number" name="securityDeposit" value={form.securityDeposit} onChange={handleInputChange} placeholder="e.g. 15000" className="w-full text-xs font-semibold px-4 py-3 border border-slate-200 rounded-xl bg-slate-50/50 outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10" />
-                    </div>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-black text-slate-800 tracking-wide">Notice Period Requirement <span className="text-rose-500">*</span></label>
-                    <select name="noticePeriod" value={form.noticePeriod} onChange={handleInputChange} className="w-full text-xs font-semibold px-4 py-3 border border-slate-200 rounded-xl bg-slate-50/50 outline-none focus:border-emerald-600 cursor-pointer">
-                      <option value="None">No Notice Period</option>
-                      <option value="1 Month">1 Month Notice</option>
-                      <option value="2 Months">2 Months Notice</option>
+                  <div>
+                    <label className="text-xs font-black text-slate-800">
+                      Property Type <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      name="propertyType"
+                      value={form.propertyType}
+                      onChange={handleInputChange}
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
+                    >
+                      <option value="PG">PG / Hostel</option>
+                      <option value="ROOM">Private Room</option>
+                      <option value="FLAT">Flat</option>
                     </select>
                   </div>
                 </div>
-              )}
 
-              {/* STAGE 6: PREVIEW */}
-              {currentStep === 6 && (
-                <div className="space-y-6 animate-fadeIn">
-                  <div className="bg-emerald-50/50 border border-emerald-100/80 rounded-2xl p-4 text-xs font-bold text-emerald-950 flex gap-2.5 items-start">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="text-xs font-black text-slate-800">
+                      Contact Number <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      name="contactPhone"
+                      value={form.contactPhone}
+                      onChange={handleInputChange}
+                      placeholder="10-digit mobile number"
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-black text-slate-800">
+                      Confirm Mobile Number <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      name="confirmContactPhone"
+                      value={form.confirmContactPhone}
+                      onChange={handleInputChange}
+                      placeholder="Re-enter mobile number"
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-black text-slate-800">
+                    Aadhaar Number (12 digits){' '}
+                    {verificationStatus === 'VERIFIED' ? (
+                      <span className="font-semibold text-emerald-700">(Already Verified)</span>
+                    ) : (
+                      <span className="text-rose-500">*</span>
+                    )}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={12}
+                    name="aadhaarNumber"
+                    value={form.aadhaarNumber}
+                    onChange={handleInputChange}
+                    placeholder="Enter 12-digit Aadhaar number"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold tracking-wider outline-none focus:border-emerald-600 focus:bg-white"
+                  />
+                  <p className="mt-1 text-[10px] font-medium text-slate-500">
+                    Stored masked as <span className="font-bold">XXXX-XXXX-1234</span> for admin verification only — never shown publicly.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="text-xs font-black text-slate-800">Category</label>
+                    <select
+                      name="category"
+                      value={form.category}
+                      onChange={handleInputChange}
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
+                    >
+                      <option value="HOSTEL">Hostel</option>
+                      <option value="BOYS">Boys PG</option>
+                      <option value="GIRLS">Girls PG</option>
+                      <option value="CO_LIVING">Co-Living</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-black text-slate-800">Gender Preference</label>
+                    <select
+                      name="gender"
+                      value={form.gender}
+                      onChange={handleInputChange}
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
+                    >
+                      <option value="MALE">Boys</option>
+                      <option value="FEMALE">Girls</option>
+                      <option value="UNISEX">Unisex / Co-Living</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Bhopal Address */}
+                <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4">
+                  <p className="text-xs font-black text-slate-800">Bhopal Property Location</p>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700">
+                      Full Address <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      name="address"
+                      value={form.address}
+                      onChange={handleInputChange}
+                      placeholder="House / Street / Locality (e.g. Zone 2, MP Nagar)"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <p>Data Verification Auditing Mode Active</p>
-                      <p className="text-[10px] text-emerald-700 font-medium mt-0.5">Please scan through your compiled dataset below before publishing onto the production network.</p>
+                      <label className="text-[11px] font-bold text-slate-700">
+                        Nearby Landmark <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="landmark"
+                        value={form.landmark}
+                        onChange={handleInputChange}
+                        placeholder="e.g. Near DB City Mall"
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700">
+                        Pincode <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        name="pincode"
+                        value={form.pincode}
+                        onChange={handleInputChange}
+                        placeholder="462011"
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600"
+                      />
                     </div>
                   </div>
-
-                  <div className="border border-slate-100 rounded-2xl overflow-hidden text-xs">
-                    <div className="bg-slate-50 px-4 py-2.5 font-black text-slate-900 border-b border-slate-100">Compiled Core Architecture Matrix</div>
-                    <div className="p-4 space-y-3 font-semibold text-slate-600">
-                      <p><span className="text-slate-400">PG Identity Name:</span> {form.pgName || 'N/A'}</p>
-                      <p><span className="text-slate-400">Audience Strategy / Room:</span> {form.gender} • {form.roomType} ({form.category || 'Standard'})</p>
-                      <p><span className="text-slate-400">Financial Framework:</span> Monthly Rent: ₹{form.rent} | Deposit: ₹{form.securityDeposit}</p>
-                      <p><span className="text-slate-400">Deployment Target Node:</span> {form.address}, {form.city}, {form.state} - {form.pincode}</p>
-                      <p><span className="text-slate-400">Active Amenities Checksums:</span> {[
-                        form.wifiAvailable && 'Wi-Fi',
-                        form.foodAvailable && 'Meals',
-                        form.parkingAvailable && 'Parking',
-                        form.laundryAvailable && 'Laundry',
-                        form.acAvailable && 'AC',
-                        form.powerBackup && 'Power Backup'
-                      ].filter(Boolean).join(', ') || 'None selected'}</p>
-                      <p><span className="text-slate-400">Total Image Asset Batches:</span> {selectedFiles.length} files staged for Cloudinary transit pipelines.</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700">City</label>
+                      <input
+                        type="text"
+                        name="city"
+                        value={form.city}
+                        onChange={handleInputChange}
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700">State</label>
+                      <input
+                        type="text"
+                        name="state"
+                        value={form.state}
+                        onChange={handleInputChange}
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600"
+                      />
                     </div>
                   </div>
                 </div>
-              )}
 
-              {/* Form Actions Footer Dynamic Framework */}
-              <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-3 pt-6 border-t border-slate-100">
-                {currentStep > 1 ? (
-                  <div className="flex w-full sm:w-auto gap-2">
-                    <button type="button" onClick={prevStep} className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 border-2 border-slate-200 text-slate-600 font-extrabold px-5 py-3 rounded-xl hover:bg-slate-50 text-xs tracking-wide shadow-xs cursor-pointer" >
-                      <ArrowLeft className="w-4 h-4" /> Back
-                    </button>
-                    <button type="button" onClick={handleSaveDraft} className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 border border-dashed border-emerald-200 bg-emerald-50/40 text-emerald-700 font-bold px-4 py-3 rounded-xl hover:bg-emerald-100 text-xs cursor-pointer" >
-                      Save Draft
-                    </button>
+                {/* Real Per-Room Pricing */}
+                <div className="space-y-3 rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4">
+                  <div>
+                    <p className="text-xs font-black text-slate-900">
+                      Room Pricing (Actual Monthly Rent) <span className="text-rose-500">*</span>
+                    </p>
+                    <p className="text-[11px] font-medium text-slate-600">
+                      Enter genuine rent for each available room type (at least one required).
+                    </p>
                   </div>
-                ) : (
-                  <button type="button" onClick={handleSaveDraft} className="w-full sm:w-auto text-center border-2 border-slate-200 text-slate-600 font-extrabold px-5 py-3 rounded-xl hover:bg-slate-50 text-xs tracking-wide shadow-xs cursor-pointer" >
-                    Cancel &amp; Save Draft
-                  </button>
-                )}
-
-                {currentStep < 6 ? (
-                  <button type="button" onClick={nextStep} className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-emerald-600 text-white font-extrabold px-6 py-3 rounded-xl hover:bg-emerald-700 text-xs tracking-wide shadow-xs cursor-pointer" >
-                    Continue <ArrowRight className="w-4 h-4" />
-                  </button>
-                ) : (
-                  <button type="submit" disabled={loading} className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-emerald-600 text-white font-extrabold px-8 py-3 rounded-xl hover:bg-emerald-700 disabled:opacity-60 text-xs tracking-wide shadow-md active:scale-97 cursor-pointer" >
-                    {loading ? 'Processing Uploads & Finalizing...' : 'Commit Submission & Go Live'}
-                  </button>
-                )}
-              </div>
-
-            </form>
-          </div>
-
-          {/* Right Side Sidebar Widget Column */}
-          <div className="space-y-6">
-            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-6">
-              <h3 className="text-sm font-black text-slate-950 tracking-tight mb-4">Why List on StudentPG?</h3>
-              <div className="space-y-4">
-                {[
-                  { icon: <TrendingUp className="w-4 h-4" />, color: 'bg-emerald-50 text-emerald-600 border-emerald-100', title: 'High Visibility', desc: 'Your approved PG is discoverable to students searching in Bhopal.' },
-                  { icon: <ShieldCheck className="w-4 h-4" />, color: 'bg-emerald-50 text-emerald-600 border-emerald-100', title: 'Trusted Platform', desc: 'We verify every listing to maintain quality and trust.' },
-                  { icon: <MessageSquare className="w-4 h-4" />, color: 'bg-slate-50 text-slate-700 border-slate-200', title: 'Direct Contact', desc: 'Students can contact you directly via call or WhatsApp.' },
-                  { icon: <Tv className="w-4 h-4" />, color: 'bg-emerald-50 text-emerald-600 border-emerald-100', title: 'Grow Your Business', desc: 'Get more inquiries and increase your bookings.' },
-                ].map((item, i) => (
-                  <div key={i} className="flex gap-3 items-start">
-                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${item.color}`}>{item.icon}</div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {ROOM_TYPES.map((room) => {
+                      const fieldName =
+                        room.value === 'SINGLE'
+                          ? 'singleRent'
+                          : room.value === 'DOUBLE'
+                            ? 'doubleRent'
+                            : room.value === 'TRIPLE'
+                              ? 'tripleRent'
+                              : 'fourSharingRent';
+                      return (
+                        <div key={room.value}>
+                          <label className="text-[11px] font-bold text-slate-700">
+                            {room.label}
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            name={fieldName}
+                            value={form[fieldName]}
+                            onChange={handleInputChange}
+                            placeholder={room.placeholder}
+                            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <h4 className="text-xs font-black text-slate-900">{item.title}</h4>
-                      <p className="text-[11px] font-medium text-slate-500 mt-0.5">{item.desc}</p>
+                      <label className="text-[11px] font-bold text-slate-700">
+                        Security Deposit (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        name="securityDeposit"
+                        value={form.securityDeposit}
+                        onChange={handleInputChange}
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700">Notice Period</label>
+                      <select
+                        name="noticePeriod"
+                        value={form.noticePeriod}
+                        onChange={handleInputChange}
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600"
+                      >
+                        <option value="None">No Notice Period</option>
+                        <option value="1 Month">1 Month</option>
+                        <option value="2 Months">2 Months</option>
+                      </select>
                     </div>
                   </div>
-                ))}
+                </div>
+
+                <div>
+                  <label className="text-xs font-black text-slate-800">
+                    Description <span className="font-normal text-slate-400">(optional)</span>
+                  </label>
+                  <textarea
+                    name="description"
+                    rows={3}
+                    maxLength={1000}
+                    value={form.description}
+                    onChange={handleInputChange}
+                    placeholder="Highlight timings, meal menu, distance to colleges, and house rules..."
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white"
+                  />
+                </div>
               </div>
+            )}
+
+            {/* STEP 2: AMENITIES */}
+            {currentStep === 2 && (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {AMENITY_OPTIONS.map((amenity) => {
+                  const Icon = amenity.icon;
+                  const checked = form[amenity.key];
+                  return (
+                    <button
+                      key={amenity.key}
+                      type="button"
+                      onClick={() => toggleAmenity(amenity.key)}
+                      aria-pressed={checked}
+                      className={`flex flex-col items-center justify-center gap-2 rounded-2xl border p-4 text-center transition cursor-pointer ${
+                        checked
+                          ? 'border-[#059669] bg-emerald-50 text-emerald-900 ring-1 ring-emerald-200'
+                          : 'border-slate-200 bg-slate-50/60 text-slate-600 hover:bg-white'
+                      }`}
+                    >
+                      <Icon className={`h-6 w-6 ${checked ? 'text-[#059669]' : 'text-slate-400'}`} />
+                      <span className="text-xs font-bold">{amenity.label}</span>
+                      <span className={`text-[10px] font-bold uppercase ${checked ? 'text-emerald-700' : 'text-slate-400'}`}>
+                        {checked ? 'Included' : 'Tap to add'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* STEP 3: IMAGES (MIN 3) */}
+            {currentStep === 3 && (
+              <div className="space-y-4">
+                <div className="relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/40 p-7 text-center transition hover:bg-slate-50">
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/*"
+                    onChange={handleFileChange}
+                    className="absolute inset-0 cursor-pointer opacity-0"
+                  />
+                  <Upload className="mb-2 h-8 w-8 text-[#059669]" />
+                  <p className="text-xs font-bold text-slate-800">
+                    Click or drag property photos here
+                  </p>
+                  <p className="mt-1 text-[11px] font-semibold text-slate-500">
+                    Mandatory: Upload at least {CONFIG.MIN_IMAGE_COUNT} images (max {CONFIG.MAX_IMAGE_COUNT}).
+                  </p>
+                </div>
+
+                {previews.length > 0 && (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {previews.map((src, index) => (
+                      <div
+                        key={src}
+                        className="relative aspect-square overflow-hidden rounded-xl border border-slate-200 shadow-xs"
+                      >
+                        <Image
+                          src={src}
+                          alt={`Property photo ${index + 1}`}
+                          fill
+                          className="object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeImage(index)}
+                          aria-label={`Remove image ${index + 1}`}
+                          className="absolute right-1.5 top-1.5 rounded-lg bg-rose-600 p-1.5 text-white hover:bg-rose-700 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="absolute bottom-1.5 left-1.5 rounded bg-slate-950/75 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                          Img {index + 1}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 rounded-xl bg-slate-50 p-3">
+                  <span
+                    className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-black text-white ${
+                      previews.length >= CONFIG.MIN_IMAGE_COUNT ? 'bg-[#059669]' : 'bg-amber-500'
+                    }`}
+                  >
+                    {previews.length >= CONFIG.MIN_IMAGE_COUNT ? '✓' : '!'}
+                  </span>
+                  <p className="text-xs font-bold text-slate-700">
+                    Selected: {previews.length} / {CONFIG.MIN_IMAGE_COUNT} minimum images
+                    {previews.length < CONFIG.MIN_IMAGE_COUNT &&
+                      ` (Add ${CONFIG.MIN_IMAGE_COUNT - previews.length} more)`}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 4: RECHECK / REVIEW SCREEN */}
+            {currentStep === 4 && (
+              <div className="space-y-4">
+                <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#059669]" />
+                  <div>
+                    <p className="text-xs font-black text-emerald-950">
+                      Recheck all details before submitting
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-medium text-emerald-800">
+                      Use the Edit buttons below to update any section without losing your entered data.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Review Section 1 */}
+                <div className="rounded-2xl border border-slate-200 p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                      1. Basic &amp; Verification Details
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => goToStep(1)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      <span>Edit</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 text-xs text-slate-600 sm:grid-cols-2">
+                    <p><strong className="text-slate-900">PG Name:</strong> {form.pgName}</p>
+                    <p><strong className="text-slate-900">Type:</strong> {form.propertyType} ({form.category})</p>
+                    <p><strong className="text-slate-900">Contact:</strong> {form.contactPhone}</p>
+                    <p>
+                      <strong className="text-slate-900">Aadhaar:</strong>{' '}
+                      {form.aadhaarNumber ? maskAadhaar(form.aadhaarNumber) : 'Verified on file'}
+                    </p>
+                    <p className="sm:col-span-2">
+                      <strong className="text-slate-900">Address:</strong> {form.address}, {form.landmark}, {form.city}, {form.state} - {form.pincode}
+                    </p>
+                    <p className="sm:col-span-2">
+                      <strong className="text-slate-900">Room Pricing:</strong>{' '}
+                      {roomPricingSummary
+                        .map((entry) => `${entry.roomType.replace('_', ' ')}: ₹${entry.rent.toLocaleString('en-IN')}/mo`)
+                        .join(' • ')}
+                    </p>
+                    <p><strong className="text-slate-900">Deposit:</strong> ₹{Number(form.securityDeposit || 0).toLocaleString('en-IN')}</p>
+                    <p><strong className="text-slate-900">Notice Period:</strong> {form.noticePeriod}</p>
+                  </div>
+                </div>
+
+                {/* Review Section 2 */}
+                <div className="rounded-2xl border border-slate-200 p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                      2. Amenities
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => goToStep(2)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      <span>Edit</span>
+                    </button>
+                  </div>
+                  {selectedAmenities.length === 0 ? (
+                    <p className="text-xs font-medium text-slate-500">No amenities selected.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedAmenities.map((item) => (
+                        <span
+                          key={item.key}
+                          className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800"
+                        >
+                          {item.label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Review Section 3 */}
+                <div className="rounded-2xl border border-slate-200 p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                      3. Property Images ({previews.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => goToStep(3)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      <span>Edit</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                    {previews.map((src, index) => (
+                      <div key={src} className="relative aspect-square overflow-hidden rounded-lg border border-slate-200">
+                        <Image src={src} alt={`Review photo ${index + 1}`} fill className="object-cover" />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Navigation Buttons (Back & Next / Submit) */}
+            <div className="mt-6 flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
+              {currentStep > 1 ? (
+                <button
+                  type="button"
+                  onClick={prevStep}
+                  disabled={loading}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-5 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  <span>Back</span>
+                </button>
+              ) : (
+                <Link
+                  href={ROUTES.OWNER.DASHBOARD}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-5 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  <span>Back to Dashboard</span>
+                </Link>
+              )}
+
+              {currentStep < 4 ? (
+                <button
+                  type="button"
+                  onClick={nextStep}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#059669] px-6 py-3 text-xs font-black text-white shadow-xs transition hover:bg-[#047857] cursor-pointer"
+                >
+                  <span>{currentStep === 3 ? 'Next: Recheck Details' : 'Next'}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#059669] px-8 py-3 text-xs font-black text-white shadow-md transition hover:bg-[#047857] cursor-pointer disabled:opacity-60"
+                >
+                  {loading ? 'Uploading & Submitting...' : 'Submit Property'}
+                </button>
+              )}
+            </div>
+          </form>
+
+          {/* Sidebar */}
+          <aside className="space-y-4">
+            <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs">
+              <h3 className="text-sm font-black text-slate-900">What happens next?</h3>
+              <ul className="mt-3 space-y-2.5 text-xs font-medium text-slate-600">
+                <li>1. You review and submit your listing details.</li>
+                <li>2. Our team verifies your listing and owner details within 24 hours.</li>
+                <li>3. Once approved, it moves to your <strong>Approved</strong> tab and goes live for Bhopal students.</li>
+              </ul>
             </div>
 
-            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-6">
-              <h3 className="text-sm font-black text-slate-950 tracking-tight">Need Help?</h3>
-              <p className="text-[11px] font-medium text-slate-500 mt-1 mb-4">Our support team is here to help you at every step.</p>
-              <Link href={ROUTES.SUPPORT} className="w-full inline-flex items-center justify-center gap-2 border-2 border-emerald-600 text-emerald-700 font-extrabold px-4 py-2.5 rounded-xl hover:bg-emerald-600 hover:text-white transition-all duration-200 text-xs shadow-xs cursor-pointer" >
-                <HelpCircle className="w-4 h-4" /> Contact Support
+            <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs">
+              <h3 className="text-sm font-black text-slate-900">Need Help?</h3>
+              <p className="mt-1 text-[11px] font-medium text-slate-500">
+                Contact our local Bhopal team if you face any issue while submitting your property.
+              </p>
+              <Link
+                href={ROUTES.SUPPORT}
+                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-600 px-4 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-600 hover:text-white transition"
+              >
+                <HelpCircle className="h-4 w-4" />
+                <span>Contact Support</span>
               </Link>
             </div>
-          </div>
-
+          </aside>
         </div>
-
       </div>
     </div>
   );
