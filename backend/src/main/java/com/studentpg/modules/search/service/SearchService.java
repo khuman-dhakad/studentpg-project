@@ -1,5 +1,6 @@
 package com.studentpg.modules.search.service;
 
+import com.mongodb.MongoException;
 import com.studentpg.common.util.InputSanitizer;
 import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.entity.VerificationStatus;
@@ -9,8 +10,11 @@ import com.studentpg.modules.pg.entity.Category;
 import com.studentpg.modules.pg.entity.Gender;
 import com.studentpg.modules.pg.entity.PG;
 import com.studentpg.modules.pg.entity.RoomType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -22,12 +26,16 @@ import org.springframework.data.support.PageableExecutionUtils;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.regex.Pattern;
 
 @Service
 public class SearchService {
 
+    private static final Logger logger = LoggerFactory.getLogger(SearchService.class);
     private static final int MAX_KEYWORD_LENGTH = 100;
+    private static final int MAX_FALLBACK_TOKENS = 5;
 
     @Autowired
     private MongoTemplate mongoTemplate;
@@ -102,15 +110,78 @@ public class SearchService {
         filterCriteria.forEach(query::addCriteria);
         query.with(pageable);
 
-        List<PG> results = mongoTemplate.find(query, PG.class);
+        try {
+            List<PG> results = mongoTemplate.find(query, PG.class);
 
-        Query countQuery = TextQuery.queryText(textCriteria);
-        filterCriteria.forEach(countQuery::addCriteria);
+            Query countQuery = TextQuery.queryText(textCriteria);
+            filterCriteria.forEach(countQuery::addCriteria);
+
+            return PageableExecutionUtils.getPage(
+                    results,
+                    pageable,
+                    () -> mongoTemplate.count(countQuery, PG.class)
+            );
+        } catch (DataAccessException | MongoException ex) {
+            if (!isMissingTextIndexException(ex)) {
+                throw ex;
+            }
+            logger.warn("MongoDB text index is missing; falling back to escaped regex search. Create the pg text index in production for optimal performance.");
+            return executeRegexFallbackSearch(trimmedKeyword, filterCriteria, pageable);
+        }
+    }
+
+    private boolean isMissingTextIndexException(Throwable ex) {
+        Throwable current = ex;
+        while (current != null) {
+            String message = current.getMessage();
+            if (message != null && (
+                    message.contains("text index required") ||
+                    message.contains("IndexNotFound") ||
+                    message.contains("error 27")
+            )) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private Page<PG> executeRegexFallbackSearch(
+            String keyword,
+            List<Criteria> filterCriteria,
+            Pageable pageable
+    ) {
+        List<String> tokens = Arrays.stream(keyword.split("\\s+"))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .limit(MAX_FALLBACK_TOKENS)
+                .toList();
+
+        List<Criteria> allCriteria = new ArrayList<>(filterCriteria);
+        for (String token : tokens) {
+            Pattern pattern = Pattern.compile(Pattern.quote(token), Pattern.CASE_INSENSITIVE);
+            allCriteria.add(new Criteria().orOperator(
+                    Criteria.where("pgName").regex(pattern),
+                    Criteria.where("address").regex(pattern),
+                    Criteria.where("landmark").regex(pattern),
+                    Criteria.where("city").regex(pattern),
+                    Criteria.where("description").regex(pattern)
+            ));
+        }
+
+        Query fallbackQuery = new Query();
+        allCriteria.forEach(fallbackQuery::addCriteria);
+        fallbackQuery.with(pageable);
+
+        List<PG> results = mongoTemplate.find(fallbackQuery, PG.class);
+
+        Query fallbackCountQuery = new Query();
+        allCriteria.forEach(fallbackCountQuery::addCriteria);
 
         return PageableExecutionUtils.getPage(
                 results,
                 pageable,
-                () -> mongoTemplate.count(countQuery, PG.class)
+                () -> mongoTemplate.count(fallbackCountQuery, PG.class)
         );
     }
 
