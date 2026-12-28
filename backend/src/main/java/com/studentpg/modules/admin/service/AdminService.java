@@ -1,9 +1,14 @@
 package com.studentpg.modules.admin.service;
 
+import com.studentpg.common.exception.ConflictException;
+import com.studentpg.common.exception.ResourceNotFoundException;
+import com.studentpg.common.util.AadhaarUtils;
 import com.studentpg.modules.admin.dto.response.AdminDashboardOverviewResponse;
 import com.studentpg.modules.admin.dto.response.AdminDashboardOverviewResponse.*;
 import com.studentpg.modules.pg.entity.ApprovalStatus;
 import com.studentpg.modules.pg.entity.PG;
+import com.studentpg.modules.pg.entity.PGImage;
+import com.studentpg.modules.pg.entity.PropertyType;
 import com.studentpg.modules.pg.repository.PGRepository;
 import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.entity.VerificationStatus;
@@ -28,6 +33,8 @@ import java.util.*;
 
 @Service
 public class AdminService {
+
+    public static final int MAX_FEATURED_PGS = 6;
 
     private final PGRepository pgRepository;
 
@@ -259,20 +266,29 @@ public class AdminService {
      * ============================================================
      */
 
-    public Page<PG> getPendingPGs(
-
-            Pageable pageable
-
-    ) {
-
-        return pgRepository.findByApprovalStatus(
-                ApprovalStatus.PENDING,
-
-                pageable
-
-        );
+    public Page<PG> getPendingPGs(Pageable pageable) {
+        return pgRepository.findByApprovalStatus(ApprovalStatus.PENDING, pageable)
+                .map(this::enrichPGForAdmin);
     }
 
+    private PG enrichPGForAdmin(PG pg) {
+        if (pg == null || pg.getOwnerId() == null || pg.getOwnerId().isBlank()) {
+            return pg;
+        }
+        ownerRepository.findById(pg.getOwnerId()).ifPresent(owner -> {
+            pg.setOwnerName(owner.getName());
+            pg.setOwnerPhone(owner.getPhone());
+            pg.setOwnerVerificationStatus(
+                    owner.getVerificationStatus() != null ? owner.getVerificationStatus().name() : null
+            );
+            pg.setOwnerMaskedAadhaar(
+                    "AADHAAR".equalsIgnoreCase(owner.getVerificationDocumentType())
+                            ? AadhaarUtils.mask(owner.getVerificationDocumentNumber())
+                            : AadhaarUtils.mask(owner.getVerificationDocumentNumber())
+            );
+        });
+        return pg;
+    }
 
     /*
      * ============================================================
@@ -284,125 +300,31 @@ public class AdminService {
             value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
             allEntries = true
     )
-    public String approvePG(
-
-            String id
-
-    ) {
-
-
-        /*
-         * VALIDATE ID
-         */
-
-        if (
-
-                id == null
-
-                        ||
-
-                id.trim().isEmpty()
-
-        ) {
-
-            return "PG ID is required";
+    public String approvePG(String id) {
+        if (id == null || id.trim().isEmpty()) {
+            throw new IllegalArgumentException("PG ID is required.");
         }
 
+        PG pg = pgRepository
+                .findById(id.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
 
-        /*
-         * GET PG
-         */
+        if (pg.getApprovalStatus() != ApprovalStatus.PENDING) {
+            throw new IllegalStateException("Only pending PG listings can be approved.");
+        }
 
-       PG pg = pgRepository
-        .findById(id.trim())
-        .orElseThrow(() ->
-                new IllegalArgumentException("PG not found.")
-        );
+        String adminEmail = getCurrentAdminEmail();
+        pg.setApprovalStatus(ApprovalStatus.APPROVED);
+        pg.setPublished(true);
+        pg.setApprovedBy(adminEmail);
+        pg.setApprovedAt(Instant.now());
+        pg.setRejectionReason(null);
+        pg.setRejectedAt(null);
+        pg.setRejectedBy(null);
 
-
-        /*
-         * ONLY PENDING PG CAN BE APPROVED
-         */
-
-        
-
-                if (pg.getApprovalStatus() != ApprovalStatus.PENDING) {
-
-    return "Only pending PG listings can be approved";
-
-}
-
-
-        /*
-         * GET ACTUAL LOGGED-IN ADMIN
-         */
-
-        String adminEmail =
-
-                getCurrentAdminEmail();
-
-
-        /*
-         * APPROVAL STATUS
-         */
-
-       pg.setApprovalStatus(ApprovalStatus.APPROVED);
-
-
-        /*
-         * APPROVAL AUDIT
-         */
-
-        pg.setApprovedBy(
-
-                adminEmail
-
-        );
-
-        pg.setApprovedAt(
-
-                Instant.now()
-
-        );
-
-
-        /*
-         * CLEAR PREVIOUS REJECTION DATA
-         */
-
-        pg.setRejectionReason(
-
-                null
-
-        );
-
-        pg.setRejectedAt(
-
-                null
-
-        );
-
-        pg.setRejectedBy(
-
-                null
-
-        );
-
-
-        /*
-         * SAVE PG
-         */
-
-        pgRepository.save(
-
-                pg
-
-        );
-
-
+        pgRepository.save(pg);
         return "PG approved successfully";
     }
-
 
     /*
      * ============================================================
@@ -414,151 +336,32 @@ public class AdminService {
             value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
             allEntries = true
     )
-    public String rejectPG(
-
-            String id,
-
-            String reason
-
-    ) {
-
-
-        /*
-         * VALIDATE ID
-         */
-
-        if (
-
-                id == null
-
-                        ||
-
-                id.trim().isEmpty()
-
-        ) {
-
-            return "PG ID is required";
+    public String rejectPG(String id, String reason) {
+        if (id == null || id.trim().isEmpty()) {
+            throw new IllegalArgumentException("PG ID is required.");
+        }
+        if (reason == null || reason.trim().isEmpty()) {
+            throw new IllegalArgumentException("Rejection reason is required.");
         }
 
-
-        /*
-         * VALIDATE REASON
-         */
-
-        if (
-
-                reason == null
-
-                        ||
-
-                reason.trim().isEmpty()
-
-        ) {
-
-            return "Rejection reason is required";
-        }
-
-
-        /*
-         * GET PG
-         */
-
-       PG pg = pgRepository
-        .findById(id.trim())
-        .orElseThrow(() ->
-                new IllegalArgumentException("PG not found.")
-        );
-
-        /*
-         * ONLY PENDING PG CAN BE REJECTED
-         */
+        PG pg = pgRepository
+                .findById(id.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
 
         if (pg.getApprovalStatus() != ApprovalStatus.PENDING) {
+            throw new IllegalStateException("Only pending PG listings can be rejected.");
+        }
 
-    return "Only pending PG listings can be rejected";
-
-} 
-
-
-        /*
-         * GET ACTUAL LOGGED-IN ADMIN
-         */
-
-        String adminEmail =
-
-                getCurrentAdminEmail();
-
-
-        /*
-         * SET REJECTION STATUS
-         */
-
+        String adminEmail = getCurrentAdminEmail();
         pg.setApprovalStatus(ApprovalStatus.REJECTED);
+        pg.setPublished(false);
+        pg.setRejectionReason(reason.trim());
+        pg.setRejectedAt(Instant.now());
+        pg.setRejectedBy(adminEmail);
+        pg.setApprovedBy(null);
+        pg.setApprovedAt(null);
 
-
-        /*
-         * SAVE REJECTION DATA
-         */
-
-        pg.setRejectionReason(
-
-                reason.trim()
-
-        );
-
-        pg.setRejectedAt(
-
-                Instant.now()
-
-        );
-
-        pg.setRejectedBy(
-
-                adminEmail
-
-        );
-
-
-        /*
-         * CLEAR APPROVAL DATA
-         */
-
-        pg.setApprovedBy(
-
-                null
-
-        );
-
-        pg.setApprovedAt(
-
-                null
-
-        );
-
-
-        /*
-         * SAVE PG
-         */
-
-        pgRepository.save(
-
-                pg
-
-        );
-
-
-        /*
-         * NOTIFY OWNER
-         *
-         * IMPORTANT:
-         *
-         * YAHAN:
-         *
-         * pg.getRejectionReason()
-         *
-         * PASS HOGA.
-         */
-
+        pgRepository.save(pg);
         return "PG rejected successfully";
     }
 
@@ -610,17 +413,10 @@ public class AdminService {
 
 
         stats.put(
-
                 "rejected",
-
-                pgRepository.countByApprovalStatus(
-
-                     ApprovalStatus.REJECTED
-
-                )
-
+                pgRepository.countByApprovalStatus(ApprovalStatus.REJECTED)
         );
-
+        stats.put("featured", pgRepository.countByIsFeaturedTrue());
 
         return stats;
     }
@@ -774,63 +570,192 @@ public class AdminService {
         String status,
         Pageable pageable
 ) {
-
+    Page<PG> page;
     if (status == null
             || status.trim().isEmpty()
             || status.equalsIgnoreCase("ALL")) {
-
-        return pgRepository.findAll(pageable);
+        page = pgRepository.findAll(pageable);
+    } else {
+        String normalizedStatus = status.trim().toUpperCase(Locale.ROOT);
+        ApprovalStatus approvalStatus;
+        try {
+            approvalStatus = ApprovalStatus.valueOf(normalizedStatus);
+        } catch (IllegalArgumentException e) {
+            return Page.empty(pageable);
+        }
+        page = pgRepository.findByApprovalStatus(approvalStatus, pageable);
     }
+    return page.map(this::enrichPGForAdmin);
+}
 
-    String normalizedStatus =
-            status.trim().toUpperCase(Locale.ROOT);
-
-    ApprovalStatus approvalStatus;
-
-    try {
-        approvalStatus = ApprovalStatus.valueOf(normalizedStatus);
-    } catch (IllegalArgumentException e) {
-        return Page.empty(pageable);
-    }
-
-    return pgRepository.findByApprovalStatus(
-            approvalStatus,
-            pageable
-    );
-}public PG getPGById(String id) {
-
+public PG getPGById(String id) {
     if (id == null || id.trim().isBlank()) {
         throw new IllegalArgumentException("PG ID is required.");
     }
-
-    return pgRepository
+    PG pg = pgRepository
             .findById(id.trim())
-            .orElseThrow(() ->
-                    new IllegalArgumentException("PG not found.")
-            );
+            .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
+    return enrichPGForAdmin(pg);
 }
 
+@CacheEvict(
+        value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+        allEntries = true
+)
+public PG createPG(PG pg) {
+    if (pg == null) {
+        throw new IllegalArgumentException("PG data is required.");
+    }
+    pg.setId(null);
+    if (pg.getPropertyType() == null) {
+        pg.setPropertyType(PropertyType.PG);
+    }
+    if (pg.isFeatured() && pgRepository.countByIsFeaturedTrue() >= MAX_FEATURED_PGS) {
+        throw new ConflictException("Maximum " + MAX_FEATURED_PGS + " featured PGs allowed. Please unfeature one first.");
+    }
+    if (pg.getApprovalStatus() == null) {
+        pg.setApprovalStatus(ApprovalStatus.PENDING);
+    }
+    if (pg.getSubmittedAt() == null) {
+        pg.setSubmittedAt(Instant.now());
+    }
+    pg.setContactPhone(null);
+    pg.setConfirmContactPhone(null);
+    pg.setAadhaarNumber(null);
+    PG saved = pgRepository.save(pg);
+    return enrichPGForAdmin(saved);
+}
 
+@CacheEvict(
+        value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+        allEntries = true
+)
+public PG updatePG(String id, PG updatedPG) {
+    if (id == null || id.trim().isBlank()) {
+        throw new IllegalArgumentException("PG ID is required.");
+    }
+    if (updatedPG == null) {
+        throw new IllegalArgumentException("PG data is required.");
+    }
+    PG existing = pgRepository
+            .findById(id.trim())
+            .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
 
+    if (updatedPG.isFeatured() && !existing.isFeatured()
+            && pgRepository.countByIsFeaturedTrue() >= MAX_FEATURED_PGS) {
+        throw new ConflictException("Maximum " + MAX_FEATURED_PGS + " featured PGs allowed. Please unfeature one first.");
+    }
+
+    existing.setPgName(updatedPG.getPgName());
+    existing.setDescription(updatedPG.getDescription());
+    existing.setAddress(updatedPG.getAddress());
+    existing.setLandmark(updatedPG.getLandmark());
+    existing.setCity(updatedPG.getCity());
+    existing.setState(updatedPG.getState());
+    existing.setPincode(updatedPG.getPincode());
+    existing.setCategory(updatedPG.getCategory());
+    existing.setGender(updatedPG.getGender());
+    existing.setRoomType(updatedPG.getRoomType());
+    existing.setPropertyType(updatedPG.getPropertyType() != null ? updatedPG.getPropertyType() : PropertyType.PG);
+    if (updatedPG.getRoomPricing() != null && !updatedPG.getRoomPricing().isEmpty()) {
+        existing.setRoomPricing(updatedPG.getRoomPricing());
+    }
+    if (updatedPG.getRent() != null) {
+        existing.setRent(updatedPG.getRent());
+    }
+    if (updatedPG.getSecurityDeposit() != null) {
+        existing.setSecurityDeposit(updatedPG.getSecurityDeposit());
+    }
+    if (updatedPG.getNoticePeriod() != null) {
+        existing.setNoticePeriod(updatedPG.getNoticePeriod());
+    }
+    existing.setFoodAvailable(updatedPG.isFoodAvailable());
+    existing.setWifiAvailable(updatedPG.isWifiAvailable());
+    existing.setParkingAvailable(updatedPG.isParkingAvailable());
+    existing.setLaundryAvailable(updatedPG.isLaundryAvailable());
+    existing.setAcAvailable(updatedPG.isAcAvailable());
+    existing.setPowerBackup(updatedPG.isPowerBackup());
+    existing.setFeatured(updatedPG.isFeatured());
+    existing.setFeaturedUntil(updatedPG.getFeaturedUntil());
+    if (updatedPG.getImages() != null && !updatedPG.getImages().isEmpty()) {
+        existing.setImages(updatedPG.getImages());
+    }
+    PG saved = pgRepository.save(existing);
+    return enrichPGForAdmin(saved);
+}
+
+@CacheEvict(
+        value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+        allEntries = true
+)
+public PG setPublished(String id, boolean published) {
+    if (id == null || id.trim().isBlank()) {
+        throw new IllegalArgumentException("PG ID is required.");
+    }
+    PG pg = pgRepository
+            .findById(id.trim())
+            .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
+    if (published && pg.getApprovalStatus() != ApprovalStatus.APPROVED) {
+        throw new IllegalStateException("Only approved PG listings can be published.");
+    }
+    pg.setPublished(published);
+    PG saved = pgRepository.save(pg);
+    return enrichPGForAdmin(saved);
+}
+
+@CacheEvict(
+        value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+        allEntries = true
+)
+public PG setFeatured(String id, boolean featured) {
+    if (id == null || id.trim().isBlank()) {
+        throw new IllegalArgumentException("PG ID is required.");
+    }
+    PG pg = pgRepository
+            .findById(id.trim())
+            .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
+    if (featured && !pg.isFeatured()) {
+        long currentFeatured = pgRepository.countByIsFeaturedTrue();
+        if (currentFeatured >= MAX_FEATURED_PGS) {
+            throw new ConflictException(
+                    "Maximum " + MAX_FEATURED_PGS + " featured PGs allowed. Please unfeature one before adding another."
+            );
+        }
+    }
+    pg.setFeatured(featured);
+    if (!featured) {
+        pg.setFeaturedUntil(null);
+    }
+    PG saved = pgRepository.save(pg);
+    return enrichPGForAdmin(saved);
+}
 
 @CacheEvict(
         value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
         allEntries = true
 )
 public String deletePG(String id) {
-
     if (id == null || id.trim().isBlank()) {
         throw new IllegalArgumentException("PG ID is required.");
     }
-
     PG pg = pgRepository
             .findById(id.trim())
-            .orElseThrow(() ->
-                    new IllegalArgumentException("PG not found.")
-            );
+            .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
+
+    if (cloudinaryService != null && pg.getImages() != null) {
+        for (PGImage img : pg.getImages()) {
+            if (img != null && img.getPublicId() != null && !img.getPublicId().isBlank()) {
+                try {
+                    cloudinaryService.deleteImage(img.getPublicId());
+                } catch (Exception ex) {
+                    logger.warn("Failed to delete Cloudinary image {} for PG {}: {}",
+                            img.getPublicId(), id, ex.getMessage());
+                }
+            }
+        }
+    }
 
     pgRepository.delete(pg);
-
     return "PG deleted successfully.";
 }
 

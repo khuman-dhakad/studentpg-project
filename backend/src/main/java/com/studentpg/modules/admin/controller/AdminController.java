@@ -126,6 +126,14 @@ public ResponseEntity<Page<PG>> getPGs(
      *
      * GET /api/admin/pgs/pending
      */
+@PostMapping
+public ResponseEntity<PG> createPG(
+        @Valid @RequestBody PG pg
+) {
+    return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+            .body(adminService.createPG(pg));
+}
+
 @GetMapping("/{id}")
 public ResponseEntity<PG> getPGById(
         @PathVariable String id
@@ -136,7 +144,39 @@ public ResponseEntity<PG> getPGById(
     );
 }
 
+@PutMapping("/{id}")
+public ResponseEntity<PG> updatePG(
+        @PathVariable String id,
+        @Valid @RequestBody PG pg
+) {
+    return ResponseEntity.ok(
+            adminService.updatePG(id, pg)
+    );
+}
 
+@PatchMapping("/{id}/publish")
+public ResponseEntity<PG> setPublished(
+        @PathVariable String id,
+        @RequestBody Map<String, Boolean> body
+) {
+    Boolean published = body != null ? body.get("published") : null;
+    if (published == null) {
+        throw new IllegalArgumentException("published boolean field is required.");
+    }
+    return ResponseEntity.ok(adminService.setPublished(id, published));
+}
+
+@PatchMapping("/{id}/featured")
+public ResponseEntity<PG> setFeatured(
+        @PathVariable String id,
+        @RequestBody Map<String, Boolean> body
+) {
+    Boolean featured = body != null ? body.get("featured") : null;
+    if (featured == null) {
+        throw new IllegalArgumentException("featured boolean field is required.");
+    }
+    return ResponseEntity.ok(adminService.setFeatured(id, featured));
+}
 
 @DeleteMapping("/{id}")
 public ResponseEntity<String> deletePG(

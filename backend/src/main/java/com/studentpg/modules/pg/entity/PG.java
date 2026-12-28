@@ -1,5 +1,6 @@
 package com.studentpg.modules.pg.entity;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.studentpg.modules.owner.entity.Owner;
 
@@ -131,6 +132,27 @@ public class PG {
     private boolean isFeatured = false;
 
     private Instant featuredUntil;
+
+    private boolean published = true;
+
+    /*
+     * Transient read-only enrichment fields populated exclusively for Admin APIs
+     */
+    @Transient
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String ownerName;
+
+    @Transient
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String ownerPhone;
+
+    @Transient
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String ownerMaskedAadhaar;
+
+    @Transient
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String ownerVerificationStatus;
 
     /*
      * Write-only onboarding/verification inputs (never persisted on PG documents)
@@ -498,6 +520,46 @@ public void setRoomType(RoomType roomType) {
 
     public void setFeaturedUntil(Instant featuredUntil) {
         this.featuredUntil = featuredUntil;
+    }
+
+    public boolean isPublished() {
+        return published;
+    }
+
+    public void setPublished(boolean published) {
+        this.published = published;
+    }
+
+    public String getOwnerName() {
+        return ownerName;
+    }
+
+    public void setOwnerName(String ownerName) {
+        this.ownerName = ownerName;
+    }
+
+    public String getOwnerPhone() {
+        return ownerPhone;
+    }
+
+    public void setOwnerPhone(String ownerPhone) {
+        this.ownerPhone = ownerPhone;
+    }
+
+    public String getOwnerMaskedAadhaar() {
+        return ownerMaskedAadhaar;
+    }
+
+    public void setOwnerMaskedAadhaar(String ownerMaskedAadhaar) {
+        this.ownerMaskedAadhaar = ownerMaskedAadhaar;
+    }
+
+    public String getOwnerVerificationStatus() {
+        return ownerVerificationStatus;
+    }
+
+    public void setOwnerVerificationStatus(String ownerVerificationStatus) {
+        this.ownerVerificationStatus = ownerVerificationStatus;
     }
 
     public String getContactPhone() {

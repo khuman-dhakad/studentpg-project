@@ -231,6 +231,15 @@ handleDuplicateKey(
             .status(409)
             .body(response);
 } 
+@ExceptionHandler(ConflictException.class)
+public ResponseEntity<Map<String, Object>> handleConflict(ConflictException ex) {
+    Map<String, Object> response = new LinkedHashMap<>();
+    response.put("success", false);
+    response.put("status", HttpStatus.CONFLICT.value());
+    response.put("message", ex.getMessage());
+    return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
+}
+
 @ExceptionHandler(MaxUploadSizeExceededException.class)
 public ResponseEntity<Map<String,Object>>
 handleFileTooLarge(

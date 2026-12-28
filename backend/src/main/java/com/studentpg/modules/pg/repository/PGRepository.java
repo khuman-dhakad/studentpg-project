@@ -60,6 +60,7 @@ ApprovalStatus approvalStatus
             Pageable pageable
     );
 
+    @Query("{ 'approvalStatus': ?0, 'ownerId': { $in: ?1 }, 'published': { $ne: false } }")
     Page<PG> findByApprovalStatusAndOwnerIdIn(
             ApprovalStatus approvalStatus,
             List<String> ownerIds,
@@ -84,6 +85,7 @@ ApprovalStatus approvalStatus
             Pageable pageable
     );
 
+    @Query("{ 'approvalStatus': ?0, 'city': ?1, 'ownerId': { $in: ?2 }, 'published': { $ne: false } }")
     Page<PG> findByApprovalStatusAndCityAndOwnerIdIn(
             ApprovalStatus approvalStatus,
             String city,
@@ -97,6 +99,7 @@ ApprovalStatus approvalStatus
             Pageable pageable
     );
 
+    @Query("{ 'approvalStatus': ?0, 'gender': ?1, 'ownerId': { $in: ?2 }, 'published': { $ne: false } }")
     Page<PG> findByApprovalStatusAndGenderAndOwnerIdIn(
             ApprovalStatus approvalStatus,
             Gender gender,
@@ -110,6 +113,7 @@ ApprovalStatus approvalStatus
             Pageable pageable
     );
 
+    @Query("{ 'approvalStatus': ?0, 'rent': { $lte: ?1 }, 'ownerId': { $in: ?2 }, 'published': { $ne: false } }")
     Page<PG> findByApprovalStatusAndRentLessThanEqualAndOwnerIdIn(
             ApprovalStatus approvalStatus,
             BigDecimal rent,
@@ -156,6 +160,9 @@ ApprovalStatus approvalStatus
     long countByApprovalStatus(
             ApprovalStatus approvalStatus
     );
+
+    @Query(value = "{ 'isFeatured': true }", count = true)
+    long countByIsFeaturedTrue();
 
     @Query(value = "{ 'images.publicId': ?0 }", exists = true)
     boolean existsByImagesPublicId(String publicId);

@@ -89,7 +89,7 @@ public class StudentService {
                 .findByIdAndApprovalStatus(id, ApprovalStatus.APPROVED)
                 .orElseThrow(() -> new ResourceNotFoundException("PG listing not found."));
 
-        if (pg.getOwnerId() == null || pg.getOwnerId().isBlank()) {
+        if (!pg.isPublished() || pg.getOwnerId() == null || pg.getOwnerId().isBlank()) {
             throw new ResourceNotFoundException("PG listing not found.");
         }
 
@@ -185,6 +185,7 @@ public class StudentService {
         mongoQuery.addCriteria(
                 new Criteria().andOperator(
                         Criteria.where("approvalStatus").is(ApprovalStatus.APPROVED),
+                        Criteria.where("published").ne(false),
                         Criteria.where("ownerId").in(verifiedOwnerIds),
                         new Criteria().orOperator(
                                 Criteria.where("pgName").regex("^" + Pattern.quote(query), "i"),
@@ -240,6 +241,7 @@ public class StudentService {
 
         Query query = new Query();
         query.addCriteria(Criteria.where("approvalStatus").is(ApprovalStatus.APPROVED));
+        query.addCriteria(Criteria.where("published").ne(false));
         query.addCriteria(Criteria.where("ownerId").in(verifiedOwnerIds));
 
         if (city != null && !city.isBlank()) {

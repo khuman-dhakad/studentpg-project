@@ -878,6 +878,20 @@ if (!owner.isActive()) {
             throw new SecurityException("Access denied.");
         }
 
+        if (cloudinaryService != null && existingPG.getImages() != null) {
+            for (PGImage img : existingPG.getImages()) {
+                if (img != null && img.getPublicId() != null && !img.getPublicId().isBlank()) {
+                    try {
+                        cloudinaryService.deleteImage(img.getPublicId());
+                    } catch (Exception ex) {
+                        org.slf4j.LoggerFactory.getLogger(PGService.class)
+                                .warn("Failed to delete Cloudinary image {} for PG {}: {}",
+                                        img.getPublicId(), id, ex.getMessage());
+                    }
+                }
+            }
+        }
+
         pgRepository.deleteByIdAndOwnerId(
                 id,
                 owner.getId()
