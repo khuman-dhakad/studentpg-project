@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { ChevronRight } from 'lucide-react';
-import type { PopularArea } from '@/data/popularAreas';
+import { getAreaSeoPath, type PopularArea } from '@/data/popularAreas';
 
 interface AreaCardProps {
   area: PopularArea;
@@ -12,7 +12,7 @@ interface AreaCardProps {
 export function AreaCard({ area, priority = false, className = '' }: AreaCardProps) {
   return (
     <Link
-      href={area.href}
+      href={getAreaSeoPath(area)}
       className={`group relative block h-28 sm:h-36 rounded-2xl overflow-hidden shadow-xs border border-slate-100 transition-all duration-300 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer ${className}`}
       aria-label={`Explore student PGs in ${area.name}`}
     >

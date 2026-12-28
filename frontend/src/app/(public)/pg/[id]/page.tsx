@@ -40,6 +40,9 @@ export async function generateMetadata({
   return {
     title,
     description,
+    alternates: {
+      canonical: `https://studentpg.in/pg/${encodeURIComponent(id)}`,
+    },
     openGraph: {
       title,
       description,
