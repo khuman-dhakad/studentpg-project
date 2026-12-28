@@ -4,13 +4,13 @@ import { CheckCircle2, ArrowRight, PlusCircle, ShieldCheck } from 'lucide-react'
 import { ROUTES } from '@/constants/routes';
 
 export const metadata: Metadata = {
-  title: 'Property Submitted — StudentPG',
+  title: 'Property Submitted',
   description: 'Your property submission has been received and is pending verification.',
 };
 
 export default function AddPgConfirmationPage() {
   return (
-    <main className="flex min-h-[calc(100vh-140px)] items-center justify-center bg-slate-50 px-4 py-12 antialiased">
+    <div className="flex min-h-[calc(100vh-140px)] items-center justify-center bg-slate-50 px-4 py-12 antialiased">
       <section className="w-full max-w-xl rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm sm:p-10">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-[#059669]">
           <CheckCircle2 className="h-9 w-9" />
@@ -48,6 +48,6 @@ export default function AddPgConfirmationPage() {
           </Link>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

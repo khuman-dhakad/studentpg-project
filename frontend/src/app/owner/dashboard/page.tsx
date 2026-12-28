@@ -250,14 +250,14 @@ export default function OwnerDashboardPage() {
             <Info className="mx-auto mb-3 h-10 w-10 text-slate-300" />
             <h4 className="text-sm font-bold text-slate-800">No listings yet</h4>
             <p className="mt-1 text-xs text-slate-500">
-              Click &quot;+ Add New PG&quot; above to list your first student accommodation in Bhopal.
+              Click &quot;Add Listing&quot; above to list your first student accommodation in Bhopal.
             </p>
             <Link
               href={ROUTES.OWNER.ADD_PG}
               className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#059669] px-4 py-2 text-xs font-bold text-white hover:bg-[#047857]"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Create Listing</span>
+              <span>Add Listing</span>
             </Link>
           </div>
         )}

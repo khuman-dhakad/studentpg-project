@@ -21,7 +21,7 @@ export default function ListPropertyEntryPage() {
             List Your Property on <span className="text-[#059669]">StudentPG</span>
           </h1>
           <p className="mx-auto mt-3 max-w-xl text-sm font-medium text-slate-600">
-            Choose an option below to access your owner dashboard, submit your property details in 3 simple steps, and connect directly with students on call or WhatsApp.
+            Choose an option below to access your owner dashboard, submit your property details in 4 simple steps, and connect directly with students on call or WhatsApp.
           </p>
         </div>
 

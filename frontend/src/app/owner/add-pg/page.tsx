@@ -18,7 +18,6 @@ import {
   CheckCircle2,
   Trash2,
   Pencil,
-  Save,
   Utensils,
   Wifi,
   Snowflake,
@@ -157,29 +156,6 @@ export default function AddPgPage() {
 
   const verificationStatus = session?.profile?.verificationStatus ?? 'NOT_VERIFIED';
 
-  // Restore saved draft (excluding sensitive Aadhaar number)
-  useEffect(() => {
-    const savedDraft = localStorage.getItem('pg_form_draft');
-    if (savedDraft) {
-      try {
-        const parsed = JSON.parse(savedDraft);
-        if (parsed?.form && typeof parsed.form === 'object') {
-          setForm((prev) => ({
-            ...prev,
-            ...parsed.form,
-            aadhaarNumber: '',
-          }));
-          if (typeof parsed.currentStep === 'number' && parsed.currentStep >= 1 && parsed.currentStep <= 4) {
-            setCurrentStep(parsed.currentStep);
-          }
-          setInfoMessage('Loaded your saved draft. Please re-enter Aadhaar if not yet verified.');
-        }
-      } catch {
-        // Ignore malformed localStorage drafts
-      }
-    }
-  }, []);
-
   // Pre-fill mobile from session profile if empty
   useEffect(() => {
     const profilePhone = session?.profile?.phone;
@@ -215,20 +191,6 @@ export default function AddPgPage() {
 
   const toggleAmenity = (key: AmenityKey) => {
     setForm((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const handleSaveDraft = () => {
-    try {
-      // Never store Aadhaar number in localStorage
-      const safeForm = { ...form, aadhaarNumber: '' };
-      localStorage.setItem(
-        'pg_form_draft',
-        JSON.stringify({ form: safeForm, currentStep })
-      );
-      setInfoMessage('Draft saved locally (Aadhaar number is never stored in browser storage).');
-    } catch {
-      setErrorMessage('Failed to save draft locally.');
-    }
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -318,6 +280,9 @@ export default function AddPgPage() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (currentStep !== 4) {
+      return;
+    }
     setErrorMessage('');
     setInfoMessage('');
 
@@ -386,7 +351,6 @@ export default function AddPgPage() {
         throw new Error(data?.message || 'Failed to submit property listing.');
       }
 
-      localStorage.removeItem('pg_form_draft');
       router.push(ROUTES.OWNER.ADD_PG_CONFIRMATION);
     } catch (error: unknown) {
       if (uploadedImages.length > 0) {
@@ -453,7 +417,7 @@ export default function AddPgPage() {
             Add Property • Bhopal
           </span>
           <h1 className="mt-2.5 text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">
-            Register Your Property in <span className="text-[#059669]">3 Simple Steps</span>
+            Add Your Property in <span className="text-[#059669]">4 Simple Steps</span>
           </h1>
           <p className="mt-1.5 text-xs font-medium text-slate-500 sm:text-sm">
             Fill in basic details, choose amenities, upload {CONFIG.MIN_IMAGE_COUNT} photos, then recheck everything before submitting.
@@ -505,23 +469,13 @@ export default function AddPgPage() {
             onSubmit={currentStep === 4 ? handleSubmit : (e) => e.preventDefault()}
             className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-7 lg:col-span-2"
           >
-            <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
-              <div>
-                <h2 className="text-lg font-black text-slate-900">
-                  Step {currentStep}: {STEPS[currentStep - 1].label}
-                </h2>
-                <p className="mt-0.5 text-xs font-medium text-slate-500">
-                  {STEPS[currentStep - 1].desc}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleSaveDraft}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
-              >
-                <Save className="h-3.5 w-3.5" />
-                <span>Save Draft</span>
-              </button>
+            <div className="mb-5 border-b border-slate-100 pb-4">
+              <h2 className="text-lg font-black text-slate-900">
+                Step {currentStep}: {STEPS[currentStep - 1].label}
+              </h2>
+              <p className="mt-0.5 text-xs font-medium text-slate-500">
+                {STEPS[currentStep - 1].desc}
+              </p>
             </div>
 
             {errorMessage && (
@@ -1038,6 +992,7 @@ export default function AddPgPage() {
 
               {currentStep < 4 ? (
                 <button
+                  key="wizard-next"
                   type="button"
                   onClick={nextStep}
                   className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#059669] px-6 py-3 text-xs font-black text-white shadow-xs transition hover:bg-[#047857] cursor-pointer"
@@ -1047,6 +1002,7 @@ export default function AddPgPage() {
                 </button>
               ) : (
                 <button
+                  key="wizard-submit"
                   type="submit"
                   disabled={loading}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#059669] px-8 py-3 text-xs font-black text-white shadow-md transition hover:bg-[#047857] cursor-pointer disabled:opacity-60"

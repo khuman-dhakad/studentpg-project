@@ -60,24 +60,24 @@ export default function OwnerRegisterPage() {
 
       {/* STATS FOOTER BAR */}
       <footer className="w-full bg-white border-t border-slate-200/80 py-6">
-        <div className="max-w-7xl mx-auto px-4 md:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 md:gap-12 w-full md:w-auto justify-items-center">
+        <div className="max-w-7xl mx-auto px-4 md:px-8 flex flex-col lg:flex-row items-center justify-between gap-6">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-4 md:gap-x-8 w-full lg:w-auto">
             {[
               { val: 'Zero', label: 'Brokerage Fee', icon: Users },
               { val: 'Verified', label: 'Owner KYC & Listings', icon: Home },
               { val: 'Bhopal', label: 'Student Localities', icon: Globe },
               { val: 'Direct', label: 'Call & WhatsApp Leads', icon: Headphones }
             ].map((stat, i) => (
-              <div key={i} className="flex items-center gap-3">
-                <stat.icon className="w-5 h-5 text-emerald-600 shrink-0" />
-                <div>
-                  <div className="text-sm font-black text-slate-900">{stat.val}</div>
-                  <div className="text-[11px] font-medium text-slate-500">{stat.label}</div>
+              <div key={i} className="flex items-start sm:items-center gap-2.5 min-w-0">
+                <stat.icon className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5 sm:mt-0" />
+                <div className="min-w-0">
+                  <div className="text-sm font-black text-slate-900 leading-tight">{stat.val}</div>
+                  <div className="text-[11px] font-medium text-slate-500 leading-snug">{stat.label}</div>
                 </div>
               </div>
             ))}
           </div>
-          <p className="text-xs text-slate-400 font-medium">
+          <p className="shrink-0 text-xs text-slate-400 font-medium text-center lg:text-right">
             © 2026 StudentPG. All rights reserved.
           </p>
         </div>
