@@ -109,7 +109,7 @@ export function OwnerVerificationQueue() {
           <p className="mt-1 text-xs sm:text-sm text-slate-500 font-medium">Review identity documents and verify legitimate property owners.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-          <button type="button" onClick={() => void load('ALL')} className={`rounded-xl px-3 py-1.5 transition cursor-pointer ${selectedStatus === 'ALL' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{counts.pending + counts.verified + counts.rejected} Total</button>
+          <button type="button" onClick={() => void load('ALL')} className={`rounded-xl px-3 py-1.5 transition cursor-pointer ${selectedStatus === 'ALL' ? 'bg-[#047857] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{counts.pending + counts.verified + counts.rejected} Total</button>
           <button type="button" onClick={() => void load('PENDING')} className={`rounded-xl px-3 py-1.5 transition cursor-pointer ${selectedStatus === 'PENDING' ? 'bg-amber-500 text-white' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}`}>{counts.pending} Pending</button>
           <button type="button" onClick={() => void load('VERIFIED')} className={`rounded-xl px-3 py-1.5 transition cursor-pointer ${selectedStatus === 'VERIFIED' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>{counts.verified} Approved</button>
           <button type="button" onClick={() => void load('REJECTED')} className={`rounded-xl px-3 py-1.5 transition cursor-pointer ${selectedStatus === 'REJECTED' ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'}`}>{counts.rejected} Rejected</button>

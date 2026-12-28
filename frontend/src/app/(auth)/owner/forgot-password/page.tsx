@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export default function OwnerForgotPasswordPage() {
   return (
-    <main className="min-h-[calc(100vh-4rem)] bg-slate-50/60 py-8 sm:py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center antialiased">
+    <div className="min-h-[calc(100vh-4rem)] bg-transparent py-8 sm:py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center antialiased">
       <div className="w-full max-w-4xl bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden grid lg:grid-cols-12">
         
         {/* LEFT COLUMN: Visual Illustration & Branding */}
@@ -90,6 +90,6 @@ export default function OwnerForgotPasswordPage() {
         </div>
 
       </div>
-    </main>
+    </div>
   );
 }

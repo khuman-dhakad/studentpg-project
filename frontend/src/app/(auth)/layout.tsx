@@ -6,7 +6,10 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <main className="min-h-screen bg-slate-50 antialiased">
+    <main
+      className="min-h-screen antialiased"
+      style={{ background: 'radial-gradient(ellipse 90% 60% at 50% 0%, #F0FDF4 0%, #FFFFFF 65%)' }}
+    >
       {children}
     </main>
   );

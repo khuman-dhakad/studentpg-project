@@ -92,8 +92,8 @@ export function AreasDirectory() {
                 onClick={() => setActiveTab('all')}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   activeTab === 'all'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#047857] text-white shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
                 All Locations ({POPULAR_AREAS.length})
@@ -103,8 +103,8 @@ export function AreasDirectory() {
                 onClick={() => setActiveTab('localities')}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   activeTab === 'localities'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#047857] text-white shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
                 Major Areas ({MAJOR_LOCALITIES.length})
@@ -114,8 +114,8 @@ export function AreasDirectory() {
                 onClick={() => setActiveTab('colleges')}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   activeTab === 'colleges'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#047857] text-white shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
                 College Hubs ({COLLEGE_HUBS.length})

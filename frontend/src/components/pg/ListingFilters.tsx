@@ -255,7 +255,7 @@ function FilterContent({ compact = false }: ListingFiltersProps) {
       </div>
 
       <div className="fixed bottom-20 left-1/2 z-40 -translate-x-1/2 lg:hidden">
-        <button type="button" onClick={() => setIsOpen(true)} className="flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-6 py-3 text-[11px] font-black uppercase tracking-[0.12em] text-white shadow-xl transition-transform active:scale-95">
+        <button type="button" onClick={() => setIsOpen(true)} className="flex items-center gap-2 rounded-full border border-[#047857] bg-[#047857] px-6 py-3 text-[11px] font-black uppercase tracking-[0.12em] text-white shadow-xl transition-transform active:scale-95 hover:bg-[#059669]">
           <SlidersHorizontal className="h-3.5 w-3.5 text-emerald-400" />
           Filter Stays
         </button>

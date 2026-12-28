@@ -126,7 +126,7 @@ export function AdminDashboardView({
         );
       case 'VERIFICATION':
         return (
-          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-100 text-indigo-700">
+          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#ECFDF5] text-[#047857]">
             <ShieldCheck className="h-3.5 w-3.5" />
           </div>
         );

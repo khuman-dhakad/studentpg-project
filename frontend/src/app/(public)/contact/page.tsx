@@ -153,10 +153,10 @@ export default function ContactUsPage() {
           </div>
 
           {/* Trust Banner with Local Image */}
-          <div className="bg-slate-900 rounded-2xl p-5 text-white flex items-center justify-between gap-4 overflow-hidden relative shadow-md">
+          <div className="bg-[#F0FDF4] border border-emerald-200/80 rounded-2xl p-5 text-[#0F172A] flex items-center justify-between gap-4 overflow-hidden relative shadow-xs">
             <div className="space-y-1 z-10">
-              <span className="text-[10px] font-black tracking-widest uppercase text-emerald-400">YOUR TRUST, OUR PRIORITY</span>
-              <p className="text-xs font-medium text-slate-300 max-w-[220px] leading-relaxed">
+              <span className="text-[10px] font-black tracking-widest uppercase text-[#047857]">YOUR TRUST, OUR PRIORITY</span>
+              <p className="text-xs font-medium text-[#64748B] max-w-[220px] leading-relaxed">
                 Dedicated verification and support ensuring genuine student accommodations.
               </p>
             </div>
@@ -165,7 +165,7 @@ export default function ContactUsPage() {
                 src="/ContactUS.jpeg" 
                 alt="Support Illustration" 
                 fill 
-                className="object-cover rounded-xl"
+                className="object-cover rounded-xl border border-emerald-100"
               />
             </div>
           </div>

@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function OwnerRegisterPage() {
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between antialiased">
+    <div className="min-h-screen bg-transparent flex flex-col justify-between antialiased">
       {/* MAIN LAYOUT */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center py-8 md:py-14">
         

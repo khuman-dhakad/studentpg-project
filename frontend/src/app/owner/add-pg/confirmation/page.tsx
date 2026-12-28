@@ -10,8 +10,11 @@ export const metadata: Metadata = {
 
 export default function AddPgConfirmationPage() {
   return (
-    <div className="flex min-h-[calc(100vh-140px)] items-center justify-center bg-slate-50 px-4 py-12 antialiased">
-      <section className="w-full max-w-xl rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm sm:p-10">
+    <div className="flex min-h-[calc(100vh-140px)] items-center justify-center bg-white px-4 py-12 antialiased">
+      <section
+        className="w-full max-w-xl rounded-2xl border border-emerald-100 p-8 text-center shadow-xs sm:p-10"
+        style={{ background: 'linear-gradient(180deg, #F0FDF4 0%, #FFFFFF 38%)' }}
+      >
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-[#059669]">
           <CheckCircle2 className="h-9 w-9" />
         </div>

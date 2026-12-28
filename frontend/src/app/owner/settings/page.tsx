@@ -660,15 +660,15 @@ export default function OwnerSettingsPage() {
     </div>
 
     {/* Security Notice */}
-    <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5 text-white">
+    <div className="rounded-3xl border border-emerald-200/80 bg-[#F0FDF4] p-5 text-[#0F172A]">
 
       <div>
 
-        <h3 className="text-xs font-black text-white">
+        <h3 className="text-xs font-black text-[#0F172A]">
           Keep your account protected
         </h3>
 
-        <p className="mt-2 text-xs font-medium leading-5 text-slate-300">
+        <p className="mt-2 text-xs font-medium leading-5 text-[#64748B]">
           Never share your password or verification codes with anyone.
           StudentPG support will never ask for your password.
         </p>

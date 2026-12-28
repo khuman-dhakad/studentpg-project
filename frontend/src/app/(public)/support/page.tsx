@@ -31,31 +31,31 @@ export default function SupportPage() {
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8 space-y-10 antialiased">
 
       {/* HERO */}
-      <section className="relative overflow-hidden rounded-3xl bg-slate-900 px-6 py-10 text-white shadow-lg sm:px-12 sm:py-14">
+      <section
+        className="relative overflow-hidden rounded-3xl border border-emerald-100 px-6 py-10 shadow-xs sm:px-12 sm:py-14"
+        style={{ background: 'radial-gradient(ellipse 90% 80% at 15% 0%, #F0FDF4 0%, #FFFFFF 70%)' }}
+      >
         <div className="relative z-10 max-w-2xl">
-          <span className="text-[11px] font-black tracking-widest text-emerald-400 uppercase bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-400/20 inline-block">
+          <span className="inline-block rounded-full border border-emerald-200/80 bg-[#ECFDF5] px-3 py-1 text-[11px] font-black tracking-widest text-[#047857] uppercase">
             StudentPG Support Center
           </span>
 
-          <h1 className="mt-4 text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight">
+          <h1 className="mt-4 text-3xl sm:text-5xl font-black text-[#0F172A] tracking-tight leading-tight">
             How can we help you today?
           </h1>
 
-          <p className="mt-3 max-w-xl text-xs sm:text-sm text-slate-300 font-medium leading-relaxed">
+          <p className="mt-3 max-w-xl text-xs sm:text-sm text-[#64748B] font-medium leading-relaxed">
             Whether you are looking for student accommodation in Bhopal, managing property listings, or require direct assistance, our team is ready to support you.
           </p>
 
           <Link
             href="/contact"
-            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 px-6 py-3 text-xs font-black uppercase tracking-wider text-slate-950 shadow-md transition-all cursor-pointer"
+            className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#047857] hover:bg-[#059669] active:scale-95 px-6 py-3 text-xs font-black uppercase tracking-wider text-white shadow-xs transition-all cursor-pointer"
           >
             <span>Contact Support Helpline</span>
             <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
-
-        {/* Decorative background */}
-        <div className="absolute -right-20 -top-24 h-72 w-72 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none" />
       </section>
 
       {/* QUICK HELP */}

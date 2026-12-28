@@ -10,7 +10,10 @@ export const metadata: Metadata = {
 
 export default function ListPropertyEntryPage() {
   return (
-    <main className="min-h-[calc(100vh-140px)] bg-slate-50 px-4 py-12 sm:py-16 antialiased">
+    <main
+      className="min-h-[calc(100vh-140px)] px-4 py-12 sm:py-16 antialiased"
+      style={{ background: 'radial-gradient(ellipse 90% 60% at 50% 0%, #F0FDF4 0%, #FFFFFF 70%)' }}
+    >
       <div className="mx-auto max-w-3xl">
         <div className="text-center">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-black uppercase tracking-widest text-emerald-700">
