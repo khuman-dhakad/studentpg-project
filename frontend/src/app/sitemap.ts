@@ -35,7 +35,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
     const res = await backendClient.get<PagedResponse<PG> | PG[]>(
       `${BACKEND_ENDPOINTS.STUDENT.PGS}?page=0&size=200`,
-      { next: { revalidate: 3600 } }
+      { next: { revalidate: 300 } }
     );
     const items = Array.isArray(res) ? res : res?.content ?? [];
     listingRoutes = items

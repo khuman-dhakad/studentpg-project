@@ -29,13 +29,13 @@ export async function generateMetadata({
   const area = getAreaBySlug(slug);
   if (!area) {
     return {
-      title: 'Area Not Found | StudentPG Bhopal',
+      title: 'Area Not Found',
       description: 'The requested Bhopal student accommodation area could not be found.',
     };
   }
 
   const canonical = `${SITE_URL}${getAreaSeoPath(area)}`;
-  const title = `PGs & Student Rooms in ${area.name}, Bhopal | StudentPG`;
+  const title = `PGs & Student Rooms in ${area.name}, Bhopal`;
   const description = `${area.description} Browse verified PGs, rooms, and flats near ${area.name}, Bhopal with direct owner call and WhatsApp contact.`;
 
   return {
@@ -43,7 +43,7 @@ export async function generateMetadata({
     description,
     alternates: { canonical },
     openGraph: {
-      title,
+      title: `${title} | StudentPG`,
       description,
       url: canonical,
       siteName: 'StudentPG',
