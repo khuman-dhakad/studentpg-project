@@ -78,13 +78,13 @@ export function SiteHeader() {
 
           {/* Location Selector (matching Reference Design: ðŸ“ Bhopal â–¾) */}
           <Link
-            href="/search"
-            className="flex items-center gap-1 rounded-xl px-2 py-1 min-[360px]:px-2.5 min-[360px]:py-1.5 text-[11px] min-[360px]:text-xs font-bold text-slate-700 hover:text-emerald-700 hover:bg-slate-50 transition-colors cursor-pointer"
+            href="/areas"
+            className="flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] min-[360px]:text-xs font-bold text-[#1E293B] hover:border-emerald-200 hover:bg-[#ECFDF5] hover:text-[#047857] transition-colors cursor-pointer"
             aria-label="City: Bhopal"
           >
-            <MapPin className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+            <MapPin className="h-3.5 w-3.5 text-[#059669] shrink-0" />
             <span>Bhopal</span>
-            <ChevronDown className="h-3 w-3 text-slate-400 shrink-0" />
+            <ChevronDown className="h-3 w-3 text-[#64748B] shrink-0" />
           </Link>
 
           {/* Loading Placeholder */}
@@ -96,7 +96,7 @@ export function SiteHeader() {
           {!isLoading && !isOwnerLoggedIn && (
             <Link
               href={ROUTES.OWNER.ENTRY}
-              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#059669] active:scale-95 cursor-pointer"
+              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-full bg-[#047857] px-4 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#059669] active:scale-95 cursor-pointer"
             >
               <PlusCircle className="h-3.5 w-3.5" />
               <span>List Your PG</span>

@@ -10,7 +10,7 @@ export function OwnerPromoBanner() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
 
         {/* Soft Mint Banner Container matching Section 7 of Reference */}
-        <div className="relative overflow-hidden rounded-2xl border border-emerald-200/70 bg-[#E8F8F2] p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="relative overflow-hidden rounded-2xl border border-emerald-200/80 bg-[#F0FDF4] p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
 
           <div className="flex items-center gap-4 w-full sm:w-auto">
             {/* House Vector Illustration on Left */}

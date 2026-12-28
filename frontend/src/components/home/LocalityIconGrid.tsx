@@ -20,25 +20,25 @@ const STAY_CATEGORIES = [
     name: 'Boys PGs & Hostels',
     href: '/search?category=BOYS',
     icon: Bed,
-    color: 'bg-blue-50 text-blue-600 border-blue-100',
+    color: 'bg-[#EFF6FF] text-blue-600 border-blue-100',
   },
   {
     name: 'Girls PGs & Hostels',
     href: '/search?category=GIRLS',
     icon: ShieldCheck,
-    color: 'bg-rose-50 text-rose-600 border-rose-100',
+    color: 'bg-[#FEF2F2] text-rose-600 border-rose-100',
   },
   {
-    name: 'Single Private Rooms',
+    name: 'Co-Living',
+    href: '/search?category=CO_LIVING',
+    icon: Users2,
+    color: 'bg-[#ECFDF5] text-[#059669] border-emerald-100',
+  },
+  {
+    name: 'Rooms & Flats',
     href: '/search?roomType=Single',
     icon: BedDouble,
-    color: 'bg-amber-50 text-amber-600 border-amber-100',
-  },
-  {
-    name: 'Double / Triple Sharing',
-    href: '/search?roomType=Double',
-    icon: Users2,
-    color: 'bg-purple-50 text-purple-600 border-purple-100',
+    color: 'bg-[#FFFBEB] text-amber-600 border-amber-100',
   },
 ] as const;
 
