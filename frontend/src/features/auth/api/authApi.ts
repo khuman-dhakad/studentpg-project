@@ -309,7 +309,6 @@ export const authApi =
             CACHE_TAGS.OWNER_LISTINGS,
             CACHE_TAGS.ADMIN_STATS,
             CACHE_TAGS.ADMIN_PENDING,
-            CACHE_TAGS.NOTIFICATIONS,
           ],
 
           }),

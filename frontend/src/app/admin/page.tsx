@@ -10,7 +10,6 @@ import {
   useGetDashboardOverviewQuery,
   useGetAllPgsAdminQuery,
 } from '@/features/admin-dashboard/api/adminApi';
-import { useGetUnreadNotificationCountQuery } from '@/features/notification/api/notificationApi';
 import { useSessionQuery } from '@/features/auth/api/authApi';
 import {
   GraduationCap,
@@ -31,12 +30,10 @@ export default function AdminDashboardPage() {
   // Queries
   const { data: overview, refetch: refetchOverview } =
     useGetDashboardOverviewQuery();
-  const { data: unreadNotifications } = useGetUnreadNotificationCountQuery();
   const { data: session } = useSessionQuery();
   const { data: allPgs, refetch: refetchAllPgs } = useGetAllPgsAdminQuery();
 
-  const pendingApprovalsCount = overview?.pendingApprovals ?? 12;
-  const unreadCount = unreadNotifications?.count ?? 5;
+  const pendingApprovalsCount = overview?.pendingApprovals ?? 0;
   const adminName = session?.profile?.name || (session?.user?.email ? session.user.email.split('@')[0] : 'Admin');
   const adminRole = session?.user?.role === 'ADMIN' ? 'Administrator' : 'Administrator';
 
@@ -63,7 +60,6 @@ export default function AdminDashboardPage() {
         {/* TOP HEADER */}
         <AdminHeader
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
-          unreadNotificationsCount={unreadCount}
           adminName={adminName}
           adminRole={adminRole}
           selectedCity="Bhopal"

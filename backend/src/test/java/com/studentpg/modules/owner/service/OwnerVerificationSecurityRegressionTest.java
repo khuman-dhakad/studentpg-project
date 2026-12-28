@@ -3,7 +3,6 @@ package com.studentpg.modules.owner.service;
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import com.studentpg.modules.admin.dto.response.OwnerVerificationAdminResponse;
 import com.studentpg.modules.admin.service.AdminService;
-import com.studentpg.modules.notification.service.NotificationService;
 import com.studentpg.modules.owner.dto.request.OwnerVerificationRequest;
 import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.entity.VerificationStatus;
@@ -64,9 +63,6 @@ class OwnerVerificationSecurityRegressionTest {
     private CloudinaryService cloudinaryService;
 
     @Mock
-    private NotificationService notificationService;
-
-    @Mock
     private MongoTemplate mongoTemplate;
 
     private OwnerService ownerService;
@@ -96,7 +92,6 @@ class OwnerVerificationSecurityRegressionTest {
 
         adminService = new AdminService(
                 pgRepository,
-                notificationService,
                 ownerRepository,
                 cloudinaryService,
                 mongoTemplate

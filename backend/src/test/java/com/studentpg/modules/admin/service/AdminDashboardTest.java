@@ -1,7 +1,6 @@
 package com.studentpg.modules.admin.service;
 
 import com.studentpg.modules.admin.dto.response.AdminDashboardOverviewResponse;
-import com.studentpg.modules.notification.service.NotificationService;
 import com.studentpg.modules.owner.repository.OwnerRepository;
 import com.studentpg.modules.pg.entity.ApprovalStatus;
 import com.studentpg.modules.pg.entity.PG;
@@ -28,16 +27,13 @@ class AdminDashboardTest {
     private PGRepository pgRepository;
 
     @Mock
-    private NotificationService notificationService;
-
-    @Mock
     private OwnerRepository ownerRepository;
 
     private AdminService adminService;
 
     @BeforeEach
     void setUp() {
-        adminService = new AdminService(pgRepository, notificationService, ownerRepository);
+        adminService = new AdminService(pgRepository, ownerRepository);
     }
 
     @Test

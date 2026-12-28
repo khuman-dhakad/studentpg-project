@@ -2,7 +2,6 @@ package com.studentpg.modules.admin.service;
 
 import com.studentpg.modules.admin.dto.response.AdminDashboardOverviewResponse;
 import com.studentpg.modules.admin.dto.response.AdminDashboardOverviewResponse.*;
-import com.studentpg.modules.notification.service.NotificationService;
 import com.studentpg.modules.pg.entity.ApprovalStatus;
 import com.studentpg.modules.pg.entity.PG;
 import com.studentpg.modules.pg.repository.PGRepository;
@@ -33,7 +32,6 @@ public class AdminService {
     private final PGRepository pgRepository;
 
         private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(AdminService.class);
-    private final NotificationService notificationService;
     private final OwnerRepository ownerRepository;
     private final com.studentpg.infrastructure.cloudinary.CloudinaryService cloudinaryService;
     private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
@@ -48,13 +46,11 @@ public class AdminService {
     @org.springframework.beans.factory.annotation.Autowired
     public AdminService(
             PGRepository pgRepository,
-            NotificationService notificationService,
             OwnerRepository ownerRepository,
             com.studentpg.infrastructure.cloudinary.CloudinaryService cloudinaryService,
             org.springframework.data.mongodb.core.MongoTemplate mongoTemplate
     ) {
         this.pgRepository = pgRepository;
-        this.notificationService = notificationService;
         this.ownerRepository = ownerRepository;
         this.cloudinaryService = cloudinaryService;
         this.mongoTemplate = mongoTemplate;
@@ -62,10 +58,9 @@ public class AdminService {
 
     public AdminService(
             PGRepository pgRepository,
-            NotificationService notificationService,
             OwnerRepository ownerRepository
     ) {
-        this(pgRepository, notificationService, ownerRepository, null, null);
+        this(pgRepository, ownerRepository, null, null);
     }
 
         public List<OwnerVerificationAdminResponse> getOwnerVerifications(String status) {
@@ -145,7 +140,6 @@ public class AdminService {
                 owner.setVerificationReviewedBy(getCurrentAdminEmail());
                 owner.setVerificationRejectionReason(null);
                 ownerRepository.save(owner);
-                notificationService.createOwnerVerificationApprovedNotification(owner.getId());
                 return "Owner verification approved successfully.";
         }
 
@@ -160,7 +154,6 @@ public class AdminService {
                 owner.setVerificationReviewedBy(getCurrentAdminEmail());
                 owner.setVerificationRejectionReason(reason.trim());
                 ownerRepository.save(owner);
-                notificationService.createOwnerVerificationRejectedNotification(owner.getId(), reason);
                 return "Owner verification rejected.";
         }
 
@@ -396,32 +389,6 @@ public class AdminService {
         );
 
 
-        /*
-         * NOTIFY OWNER
-         *
-         * APPROVED PG DOES NOT NEED
-         * REJECTION REASON.
-         */
-
-        notificationService
-
-                .createPGApprovedNotification(
-
-                        new NotificationService.PGNotificationData(
-
-                                pg.getOwnerId(),
-
-                                pg.getId(),
-
-                                pg.getPgName(),
-
-                                null
-
-                        )
-
-                );
-
-
         return "PG approved successfully";
     }
 
@@ -580,25 +547,6 @@ public class AdminService {
          *
          * PASS HOGA.
          */
-
-        notificationService
-
-                .createPGRejectedNotification(
-
-                        new NotificationService.PGNotificationData(
-
-                                pg.getOwnerId(),
-
-                                pg.getId(),
-
-                                pg.getPgName(),
-
-                                pg.getRejectionReason()
-
-                        )
-
-                );
-
 
         return "PG rejected successfully";
     }

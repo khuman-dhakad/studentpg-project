@@ -6,7 +6,6 @@ import { useState, useRef, useEffect } from 'react';
 import { useDispatch } from 'react-redux';
 import { MapPin, ChevronDown, LayoutDashboard, PlusCircle, User, Settings, LogOut } from 'lucide-react';
 import { StudentPGLogo } from '@/components/common/StudentPGLogo';
-import NotificationBell from '@/components/notifications/NotificationBell';
 import { ROUTES } from '@/constants/routes';
 import { useSessionQuery, useLogoutMutation } from '@/features/auth/api/authApi';
 import { baseApi } from '@/api/baseApi';
@@ -80,9 +79,6 @@ export function OwnerHeader() {
             <span className="text-slate-800">Bhopal</span>
             <ChevronDown className="h-3 w-3 text-slate-400 shrink-0" />
           </Link>
-
-          {/* Notifications */}
-          <NotificationBell />
 
           {/* User Profile Avatar with Dropdown */}
           <div ref={dropdownRef} className="relative">

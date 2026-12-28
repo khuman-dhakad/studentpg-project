@@ -117,22 +117,6 @@ export const BACKEND_ENDPOINTS = {
   },
 
   /* =========================================================
-   * NOTIFICATIONS
-   * ========================================================= */
-
-  NOTIFICATIONS: {
-    ALL: "/api/notifications",
-
-    UNREAD_COUNT: "/api/notifications/unread-count",
-
-    MARK_READ: (id: string) =>
-      `/api/notifications/${encodeURIComponent(id)}/read`,
-
-    DELETE: (id: string) =>
-      `/api/notifications/${encodeURIComponent(id)}`,
-  },
-
-  /* =========================================================
    * GLOBAL SEARCH
    * ========================================================= */
 
