@@ -11,53 +11,63 @@ import {
   useGetAllPgsAdminQuery,
 } from '@/features/admin-dashboard/api/adminApi';
 import { useSessionQuery } from '@/features/auth/api/authApi';
-import {
-  GraduationCap,
-  BarChart3,
-  MessageSquare,
-  UserCheck,
-  Settings,
-  ArrowLeft,
-} from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 
 export default function AdminDashboardPage() {
   const [activeView, setActiveView] = useState<AdminActiveView>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<
     'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'
-  >('PENDING');
+  >('ALL');
 
-  // Queries
-  const { data: overview, refetch: refetchOverview } =
-    useGetDashboardOverviewQuery();
+  const { data: overview, refetch: refetchOverview } = useGetDashboardOverviewQuery();
   const { data: session } = useSessionQuery();
-  const { data: allPgs, refetch: refetchAllPgs } = useGetAllPgsAdminQuery();
+  const { data: allPgs = [], refetch: refetchAllPgs } = useGetAllPgsAdminQuery();
 
-  const pendingApprovalsCount = overview?.pendingApprovals ?? 0;
-  const adminName = session?.profile?.name || (session?.user?.email ? session.user.email.split('@')[0] : 'Admin');
-  const adminRole = session?.user?.role === 'ADMIN' ? 'Administrator' : 'Administrator';
+  const pendingApprovalsCount =
+    overview?.pendingApprovals ??
+    allPgs.filter((p) => p.approvalStatus === 'PENDING').length;
+  const rejectedCount =
+    overview?.rejectedPgs ??
+    allPgs.filter((p) => p.approvalStatus === 'REJECTED').length;
+  const totalFeaturedCount = allPgs.filter((p) => p.isFeatured).length;
 
-  // Filter listings for the moderation table view
-  const pgsToDisplay = Array.isArray(allPgs)
-    ? selectedStatus === 'ALL'
+  const adminName =
+    session?.profile?.name ||
+    (session?.user?.email ? session.user.email.split('@')[0] : 'Admin');
+  const adminRole = 'Administrator';
+
+  const currentStatus: 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED' =
+    activeView === 'approvals'
+      ? 'PENDING'
+      : activeView === 'rejected'
+        ? 'REJECTED'
+        : selectedStatus;
+
+  const pgsToDisplay =
+    currentStatus === 'ALL'
       ? allPgs
-      : allPgs.filter((p) => p.approvalStatus === selectedStatus)
-    : [];
+      : allPgs.filter((p) => p.approvalStatus === currentStatus);
+
+  const handleViewChange = (view: AdminActiveView) => {
+    setActiveView(view);
+    if (view === 'approvals') setSelectedStatus('PENDING');
+    else if (view === 'rejected') setSelectedStatus('REJECTED');
+    else if (view === 'pg-listings') setSelectedStatus('ALL');
+  };
 
   return (
     <div className="flex min-h-screen bg-[#f8fafc] text-slate-900 antialiased">
-      {/* 1. FIXED DESKTOP / MOBILE RESPONSIVE SIDEBAR */}
       <AdminSidebar
         activeView={activeView}
-        onViewChange={(view) => setActiveView(view)}
+        onViewChange={handleViewChange}
         pendingApprovalsCount={pendingApprovalsCount}
+        rejectedCount={rejectedCount}
         isOpenMobile={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      {/* 2. RIGHT MAIN CONTENT AREA */}
       <div className="flex flex-1 flex-col min-w-0">
-        {/* TOP HEADER */}
         <AdminHeader
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           adminName={adminName}
@@ -65,27 +75,16 @@ export default function AdminDashboardPage() {
           selectedCity="Bhopal"
         />
 
-        {/* MAIN BODY */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
-          {/* VIEW: DASHBOARD (EXACT REFERENCE SCREENSHOT) */}
           {activeView === 'dashboard' && (
             <AdminDashboardView
-              onViewAllApprovals={() => {
-                setSelectedStatus('PENDING');
-                setActiveView('approvals');
-              }}
-              onViewAllLocalities={() => {
-                setSelectedStatus('ALL');
-                setActiveView('pg-listings');
-              }}
-              onViewAllActivity={() => {
-                setActiveView('reports');
-              }}
+              onViewAllApprovals={() => handleViewChange('approvals')}
+              onViewAllLocalities={() => handleViewChange('pg-listings')}
+              onViewAllActivity={() => handleViewChange('pg-listings')}
             />
           )}
 
-          {/* VIEW: PG LISTINGS OR APPROVALS (FULL MODERATION DESK) */}
-          {(activeView === 'pg-listings' || activeView === 'approvals') && (
+          {(activeView === 'pg-listings' || activeView === 'approvals' || activeView === 'rejected') && (
             <div className="flex flex-col gap-6">
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
                 <div>
@@ -99,18 +98,19 @@ export default function AdminDashboardPage() {
                   </button>
                   <h2 className="text-xl font-black text-slate-900 tracking-tight">
                     {activeView === 'approvals'
-                      ? 'Listing Moderation & Approval Desk'
-                      : 'All PG Accommodation Listings'}
+                      ? 'Pending PG Approvals Queue'
+                      : activeView === 'rejected'
+                        ? 'Rejected PG Listings'
+                        : 'Total Listings (Full CRUD)'}
                   </h2>
                   <p className="text-xs text-slate-500 font-medium mt-1">
-                    Audit, review, verify, approve, or reject student accommodation submissions across Bhopal.
+                    Review full details including masked Aadhaar, approve/reject with mandatory reason, toggle Publish/Unpublish, and manage up to 6 Featured PGs.
                   </p>
                 </div>
 
-                {/* STATUS FILTER PILLS */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {(['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as const).map(
-                    (st) => (
+                {activeView === 'pg-listings' && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as const).map((st) => (
                       <button
                         key={st}
                         type="button"
@@ -123,16 +123,16 @@ export default function AdminDashboardPage() {
                       >
                         {st}
                       </button>
-                    )
-                  )}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {/* MODERATION LIST COMPONENT */}
               <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
                 <AdminPGList
                   initialItems={pgsToDisplay}
-                  status={selectedStatus}
+                  totalFeaturedCount={totalFeaturedCount}
+                  status={currentStatus}
                   onActionCompleted={() => {
                     refetchOverview();
                     refetchAllPgs();
@@ -142,7 +142,6 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* VIEW: OWNERS (KYC VERIFICATION QUEUE) */}
           {activeView === 'owners' && (
             <div className="flex flex-col gap-6">
               <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
@@ -158,126 +157,11 @@ export default function AdminDashboardPage() {
                   Property Owner Verification Queue
                 </h2>
                 <p className="text-xs text-slate-500 font-medium mt-1">
-                  Audit legal identity documents, verification status, and contact details for registered PG hosts.
+                  Audit legal identity documents (masked Aadhaar), verification status, and contact details for registered PG hosts.
                 </p>
               </div>
 
               <OwnerVerificationQueue />
-            </div>
-          )}
-
-          {/* VIEW: STUDENTS */}
-          {activeView === 'students' && (
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-xs">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-purple-50 text-purple-600 mb-4">
-                <GraduationCap className="h-7 w-7" />
-              </div>
-              <h2 className="text-lg font-black text-slate-900">
-                Student Directory &amp; Inquiries
-              </h2>
-              <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-                Active students browsing PGs across Bhopal ({overview?.totalStudents ?? 1243} students recorded). Direct student account management module is active.
-              </p>
-              <button
-                type="button"
-                onClick={() => setActiveView('dashboard')}
-                className="mt-6 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Return to Dashboard</span>
-              </button>
-            </div>
-          )}
-
-          {/* VIEW: REPORTS */}
-          {activeView === 'reports' && (
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-xs">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 mb-4">
-                <BarChart3 className="h-7 w-7" />
-              </div>
-              <h2 className="text-lg font-black text-slate-900">
-                Platform Analytics &amp; Reports
-              </h2>
-              <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-                Detailed monthly revenue forecasts, occupancy rates, and locality breakdown reports for Bhopal accommodation market.
-              </p>
-              <button
-                type="button"
-                onClick={() => setActiveView('dashboard')}
-                className="mt-6 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Return to Dashboard</span>
-              </button>
-            </div>
-          )}
-
-          {/* VIEW: ENQUIRIES */}
-          {activeView === 'enquiries' && (
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-xs">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 mb-4">
-                <MessageSquare className="h-7 w-7" />
-              </div>
-              <h2 className="text-lg font-black text-slate-900">
-                Direct WhatsApp &amp; In-App Enquiries
-              </h2>
-              <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-                Track direct lead flow between students and property owners across MP Nagar, Kolar Road, and Indrapuri hubs.
-              </p>
-              <button
-                type="button"
-                onClick={() => setActiveView('dashboard')}
-                className="mt-6 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Return to Dashboard</span>
-              </button>
-            </div>
-          )}
-
-          {/* VIEW: USERS */}
-          {activeView === 'users' && (
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-xs">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-700 mb-4">
-                <UserCheck className="h-7 w-7" />
-              </div>
-              <h2 className="text-lg font-black text-slate-900">
-                Access Control &amp; Administrator Accounts
-              </h2>
-              <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-                Manage administrator clearance, role assignments, and privileged credentials.
-              </p>
-              <button
-                type="button"
-                onClick={() => setActiveView('dashboard')}
-                className="mt-6 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Return to Dashboard</span>
-              </button>
-            </div>
-          )}
-
-          {/* VIEW: SETTINGS */}
-          {activeView === 'settings' && (
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-xs">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-700 mb-4">
-                <Settings className="h-7 w-7" />
-              </div>
-              <h2 className="text-lg font-black text-slate-900">
-                Platform Configuration &amp; Policies
-              </h2>
-              <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-                Configure listing moderation rules, automated email notices, and Bhopal locality boundaries.
-              </p>
-              <button
-                type="button"
-                onClick={() => setActiveView('dashboard')}
-                className="mt-6 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Return to Dashboard</span>
-              </button>
             </div>
           )}
         </main>

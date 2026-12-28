@@ -6,12 +6,8 @@ import {
   Home,
   Building2,
   Users,
-  GraduationCap,
   ShieldCheck,
-  BarChart3,
-  MessageSquare,
-  UserCheck,
-  Settings,
+  XCircle,
   Crown,
   X,
 } from 'lucide-react';
@@ -21,17 +17,14 @@ export type AdminActiveView =
   | 'dashboard'
   | 'pg-listings'
   | 'owners'
-  | 'students'
   | 'approvals'
-  | 'reports'
-  | 'enquiries'
-  | 'users'
-  | 'settings';
+  | 'rejected';
 
 interface AdminSidebarProps {
   activeView: AdminActiveView;
   onViewChange: (view: AdminActiveView) => void;
   pendingApprovalsCount?: number;
+  rejectedCount?: number;
   isOpenMobile?: boolean;
   onCloseMobile?: () => void;
 }
@@ -39,26 +32,29 @@ interface AdminSidebarProps {
 export function AdminSidebar({
   activeView,
   onViewChange,
-  pendingApprovalsCount = 12,
+  pendingApprovalsCount = 0,
+  rejectedCount = 0,
   isOpenMobile = false,
   onCloseMobile,
 }: AdminSidebarProps) {
   const navItems = [
     { id: 'dashboard' as AdminActiveView, label: 'Dashboard', icon: Home, badge: null },
-    { id: 'pg-listings' as AdminActiveView, label: 'PG Listings', icon: Building2, badge: null },
-    { id: 'owners' as AdminActiveView, label: 'Owners', icon: Users, badge: null },
-    { id: 'students' as AdminActiveView, label: 'Students', icon: GraduationCap, badge: null },
+    { id: 'pg-listings' as AdminActiveView, label: 'Total Listings', icon: Building2, badge: null },
     {
       id: 'approvals' as AdminActiveView,
-      label: 'Approvals',
+      label: 'Pending PGs',
       icon: ShieldCheck,
       badge: pendingApprovalsCount > 0 ? pendingApprovalsCount : null,
+      badgeColor: 'bg-amber-500 text-white',
+    },
+    {
+      id: 'rejected' as AdminActiveView,
+      label: 'Rejected PGs',
+      icon: XCircle,
+      badge: rejectedCount > 0 ? rejectedCount : null,
       badgeColor: 'bg-rose-500 text-white',
     },
-    { id: 'reports' as AdminActiveView, label: 'Reports', icon: BarChart3, badge: null },
-    { id: 'enquiries' as AdminActiveView, label: 'Enquiries', icon: MessageSquare, badge: null },
-    { id: 'users' as AdminActiveView, label: 'Users', icon: UserCheck, badge: null },
-    { id: 'settings' as AdminActiveView, label: 'Settings', icon: Settings, badge: null },
+    { id: 'owners' as AdminActiveView, label: 'Owners KYC', icon: Users, badge: null },
   ];
 
   return (

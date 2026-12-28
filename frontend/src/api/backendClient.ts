@@ -443,6 +443,35 @@ export const backendClient = {
   },
 
 
+  async patch<T>(
+    endpoint: string,
+    body?: unknown,
+    options?: Omit<
+      RequestOptions,
+      'method' | 'body'
+    >,
+  ): Promise<T> {
+    const isMultipart =
+      typeof FormData !== 'undefined' &&
+      body instanceof FormData;
+
+    return this.request<T>(
+      endpoint,
+      {
+        ...options,
+        method: 'PATCH',
+        isMultipart,
+        body:
+          body === undefined
+            ? undefined
+            : isMultipart
+              ? body
+              : JSON.stringify(body),
+      },
+    );
+  },
+
+
   async delete<T>(
     endpoint: string,
     options?: Omit<

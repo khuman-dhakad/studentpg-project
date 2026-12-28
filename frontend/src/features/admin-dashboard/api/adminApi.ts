@@ -22,16 +22,21 @@ export const adminApi = baseApi.injectEndpoints({
     }),
     getPendingPgs: builder.query<PG[], void>({
       query: () => ({
-        url: BACKEND_ENDPOINTS.ADMIN.PENDING_PGS,
+        url: `${BACKEND_ENDPOINTS.ADMIN.PENDING_PGS}?size=100`,
         method: 'GET',
       }),
+      transformResponse: (response: PG[] | { content?: PG[] }) =>
+        Array.isArray(response) ? response : response?.content ?? [],
       providesTags: [CACHE_TAGS.ADMIN_PENDING],
     }),
     getAllPgsAdmin: builder.query<PG[], void>({
       query: () => ({
-        url: BACKEND_ENDPOINTS.ADMIN.PGS,
+        url: `${BACKEND_ENDPOINTS.ADMIN.PGS}?size=100`,
         method: 'GET',
       }),
+      transformResponse: (response: PG[] | { content?: PG[] }) =>
+        Array.isArray(response) ? response : response?.content ?? [],
+      providesTags: [CACHE_TAGS.ADMIN_PENDING, CACHE_TAGS.ADMIN_STATS],
     }),
     approvePg: builder.mutation<{ message: string }, string>({
       query: (id) => ({

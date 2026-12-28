@@ -1,287 +1,377 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import type { PG } from '@/types/pg.types';
+import { useEffect, useState, FormEvent } from 'react';
+import type { PG, PropertyType } from '@/types/pg.types';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
 import { PGDetailsModal } from './PGDetailsModal';
 
+const MAX_FEATURED = 6;
+
 interface AdminPGListProps {
   initialItems?: PG[];
-
-  onActionCompleted?: () =>
-    | void
-    | Promise<void>;
-
+  totalFeaturedCount?: number;
+  onActionCompleted?: () => void | Promise<void>;
   status?: 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED';
 }
 
 type ActionState = {
   id: string | null;
-  type: 'approve' | 'reject' | null;
+  type: 'approve' | 'reject' | 'delete' | 'publish' | 'featured' | 'save' | null;
 };
+
+interface EditFormState {
+  pgName: string;
+  propertyType: PropertyType;
+  category: 'BOYS' | 'GIRLS' | 'CO_LIVING' | 'HOSTEL';
+  gender: 'MALE' | 'FEMALE' | 'UNISEX';
+  roomType: 'SINGLE' | 'DOUBLE' | 'TRIPLE' | 'FOUR_SHARING';
+  rent: string;
+  securityDeposit: string;
+  noticePeriod: string;
+  address: string;
+  landmark: string;
+  city: string;
+  state: string;
+  pincode: string;
+  description: string;
+  foodAvailable: boolean;
+  wifiAvailable: boolean;
+  parkingAvailable: boolean;
+  laundryAvailable: boolean;
+  acAvailable: boolean;
+  powerBackup: boolean;
+}
+
+const EMPTY_FORM: EditFormState = {
+  pgName: '',
+  propertyType: 'PG',
+  category: 'HOSTEL',
+  gender: 'MALE',
+  roomType: 'SINGLE',
+  rent: '',
+  securityDeposit: '0',
+  noticePeriod: '1 Month',
+  address: '',
+  landmark: '',
+  city: 'Bhopal',
+  state: 'Madhya Pradesh',
+  pincode: '462001',
+  description: '',
+  foodAvailable: false,
+  wifiAvailable: false,
+  parkingAvailable: false,
+  laundryAvailable: false,
+  acAvailable: false,
+  powerBackup: false,
+};
+
+function formFromPG(pg: PG): EditFormState {
+  return {
+    pgName: pg.pgName || '',
+    propertyType: pg.propertyType || 'PG',
+    category: (pg.category as EditFormState['category']) || 'HOSTEL',
+    gender: pg.gender || 'MALE',
+    roomType: (pg.roomType as EditFormState['roomType']) || 'SINGLE',
+    rent: pg.rent !== undefined && pg.rent !== null ? String(pg.rent) : '',
+    securityDeposit: pg.securityDeposit !== undefined && pg.securityDeposit !== null ? String(pg.securityDeposit) : '0',
+    noticePeriod: pg.noticePeriod || '1 Month',
+    address: pg.address || '',
+    landmark: pg.landmark || '',
+    city: pg.city || 'Bhopal',
+    state: pg.state || 'Madhya Pradesh',
+    pincode: pg.pincode || '462001',
+    description: pg.description || '',
+    foodAvailable: Boolean(pg.foodAvailable),
+    wifiAvailable: Boolean(pg.wifiAvailable),
+    parkingAvailable: Boolean(pg.parkingAvailable),
+    laundryAvailable: Boolean(pg.laundryAvailable),
+    acAvailable: Boolean(pg.acAvailable),
+    powerBackup: Boolean(pg.powerBackup),
+  };
+}
+
+async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+  const text = await response.text().catch(() => '');
+  if (!text) return fallback;
+  try {
+    const parsed = JSON.parse(text) as { message?: string };
+    return parsed?.message || text;
+  } catch {
+    return text;
+  }
+}
 
 export function AdminPGList({
   initialItems = [],
+  totalFeaturedCount,
   onActionCompleted,
   status = 'PENDING',
 }: AdminPGListProps) {
+  const [items, setItems] = useState<PG[]>(initialItems);
+  const [selectedPG, setSelectedPG] = useState<PG | null>(null);
+  const [actionState, setActionState] = useState<ActionState>({ id: null, type: null });
+  const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
-  const [items, setItems] =
-    useState<PG[]>(initialItems);
-
-  const [selectedPG, setSelectedPG] =
-    useState<PG | null>(null);
-
-  const [actionState, setActionState] =
-    useState<ActionState>({
-      id: null,
-      type: null,
-    });
-
-  const [error, setError] =
-    useState<string | null>(null);
-
-  const [rejectingId, setRejectingId] =
-    useState<string | null>(null);
-
-  const [rejectReason, setRejectReason] =
-    useState('');
-
-  /*
-   * =====================================================
-   * SYNC ITEMS
-   * =====================================================
-   */
+  // Create / Edit modal state
+  const [editorMode, setEditorMode] = useState<'create' | 'edit' | null>(null);
+  const [editingPg, setEditingPg] = useState<PG | null>(null);
+  const [form, setForm] = useState<EditFormState>(EMPTY_FORM);
 
   useEffect(() => {
     setItems(initialItems);
   }, [initialItems]);
 
-  /*
-   * =====================================================
-   * APPROVE
-   * =====================================================
-   */
+  const featuredCount =
+    typeof totalFeaturedCount === 'number'
+      ? totalFeaturedCount
+      : items.filter((item) => item.isFeatured).length;
 
-  const approve = async (
-    id: string
-  ) => {
-
+  const notifySuccess = (msg: string) => {
     setError(null);
-
-    setActionState({
-      id,
-      type: 'approve',
-    });
-
-    try {
-
-      const response = await fetch(
-        BACKEND_ENDPOINTS.ADMIN.APPROVE_PG(id),
-        {
-          method: 'PUT',
-          credentials: 'include',
-        }
-      );
-
-      const data =
-        await response.text();
-
-      if (!response.ok) {
-        throw new Error(
-          data ||
-          'Failed to approve PG listing.'
-        );
-      }
-
-      setItems(
-        currentItems =>
-          currentItems.filter(
-            item => item.id !== id
-          )
-      );
-
-      setSelectedPG(null);
-
-      await onActionCompleted?.();
-
-    } catch (error) {
-
-      console.error(
-        'Admin approval failed:',
-        error
-      );
-
-      setError(
-        error instanceof Error
-          ? error.message
-          : 'Failed to approve PG listing.'
-      );
-
-    } finally {
-
-      setActionState({
-        id: null,
-        type: null,
-      });
-
-    }
-
+    setSuccessMsg(msg);
+    setTimeout(() => setSuccessMsg(null), 4000);
   };
 
-  /*
-   * =====================================================
-   * OPEN REJECT DIALOG
-   * =====================================================
-   */
+  const approve = async (id: string) => {
+    setError(null);
+    setActionState({ id, type: 'approve' });
+    try {
+      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.APPROVE_PG(id), {
+        method: 'PUT',
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        throw new Error(await readErrorMessage(response, 'Failed to approve PG listing.'));
+      }
+      setSelectedPG(null);
+      notifySuccess('PG listing approved successfully.');
+      await onActionCompleted?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to approve PG listing.');
+    } finally {
+      setActionState({ id: null, type: null });
+    }
+  };
 
-  const openRejectDialog = (
-    id: string
-  ) => {
-
+  const openRejectDialog = (id: string) => {
     setRejectingId(id);
     setRejectReason('');
     setError(null);
-
   };
 
-  /*
-   * =====================================================
-   * REJECT
-   * =====================================================
-   */
-
   const reject = async () => {
-
-    if (!rejectingId) {
-      return;
-    }
-
-    const trimmedReason =
-      rejectReason.trim();
-
+    if (!rejectingId) return;
+    const trimmedReason = rejectReason.trim();
     if (!trimmedReason) {
-
-      setError(
-        'Please provide a rejection reason.'
-      );
-
+      setError('Rejection reason is mandatory and cannot be blank.');
       return;
-
     }
 
     setError(null);
-
-    setActionState({
-      id: rejectingId,
-      type: 'reject',
-    });
-
+    setActionState({ id: rejectingId, type: 'reject' });
     try {
-
-      const response = await fetch(
-        BACKEND_ENDPOINTS.ADMIN.REJECT_PG(rejectingId),
-        {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type':
-              'application/json',
-          },
-          body: JSON.stringify({
-            reason: trimmedReason,
-          }),
-        }
-      );
-
-      const data =
-        await response.text();
-
+      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.REJECT_PG(rejectingId), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: trimmedReason }),
+      });
       if (!response.ok) {
-        throw new Error(
-          data ||
-          'Failed to reject PG listing.'
-        );
+        throw new Error(await readErrorMessage(response, 'Failed to reject PG listing.'));
       }
-
-      setItems(
-        currentItems =>
-          currentItems.filter(
-            item =>
-              item.id !== rejectingId
-          )
-      );
-
       setRejectingId(null);
       setRejectReason('');
       setSelectedPG(null);
-
+      notifySuccess('PG listing rejected with reason saved.');
       await onActionCompleted?.();
-
-    } catch (error) {
-
-      console.error(
-        'Admin rejection failed:',
-        error
-      );
-
-      setError(
-        error instanceof Error
-          ? error.message
-          : 'Failed to reject PG listing.'
-      );
-
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reject PG listing.');
     } finally {
-
-      setActionState({
-        id: null,
-        type: null,
-      });
-
+      setActionState({ id: null, type: null });
     }
-
   };
 
-  /*
-   * =====================================================
-   * RENDER
-   * =====================================================
-   */
+  const togglePublish = async (pg: PG) => {
+    const nextPublished = pg.published === false;
+    setError(null);
+    setActionState({ id: pg.id, type: 'publish' });
+    try {
+      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.PUBLISH_PG(pg.id), {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ published: nextPublished }),
+      });
+      if (!response.ok) {
+        throw new Error(await readErrorMessage(response, 'Failed to update publish status.'));
+      }
+      notifySuccess(nextPublished ? 'Listing published.' : 'Listing unpublished from public site.');
+      await onActionCompleted?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update publish status.');
+    } finally {
+      setActionState({ id: null, type: null });
+    }
+  };
+
+  const toggleFeatured = async (pg: PG) => {
+    const nextFeatured = !pg.isFeatured;
+    if (nextFeatured && featuredCount >= MAX_FEATURED) {
+      setError(`Maximum ${MAX_FEATURED} featured PGs allowed. Please unfeature one first.`);
+      return;
+    }
+    setError(null);
+    setActionState({ id: pg.id, type: 'featured' });
+    try {
+      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.FEATURED_PG(pg.id), {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ featured: nextFeatured }),
+      });
+      if (!response.ok) {
+        throw new Error(await readErrorMessage(response, 'Failed to update featured status.'));
+      }
+      notifySuccess(nextFeatured ? 'Listing marked as Featured.' : 'Listing removed from Featured.');
+      await onActionCompleted?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update featured status.');
+    } finally {
+      setActionState({ id: null, type: null });
+    }
+  };
+
+  const deletePG = async (pg: PG) => {
+    if (!window.confirm(`Permanently delete "${pg.pgName}" and its Cloudinary images?`)) {
+      return;
+    }
+    setError(null);
+    setActionState({ id: pg.id, type: 'delete' });
+    try {
+      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.BY_ID(pg.id), {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        throw new Error(await readErrorMessage(response, 'Failed to delete PG listing.'));
+      }
+      setSelectedPG(null);
+      notifySuccess('PG listing deleted successfully.');
+      await onActionCompleted?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete PG listing.');
+    } finally {
+      setActionState({ id: null, type: null });
+    }
+  };
+
+  const openCreateModal = () => {
+    setEditingPg(null);
+    setForm(EMPTY_FORM);
+    setEditorMode('create');
+    setError(null);
+  };
+
+  const openEditModal = (pg: PG) => {
+    setEditingPg(pg);
+    setForm(formFromPG(pg));
+    setEditorMode('edit');
+    setError(null);
+  };
+
+  const handleSaveEditor = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!form.pgName.trim() || !form.address.trim() || !form.landmark.trim() || Number(form.rent) <= 0) {
+      setError('PG Name, Address, Landmark, and a positive Monthly Rent are required.');
+      return;
+    }
+
+    setActionState({ id: editingPg?.id ?? 'new', type: 'save' });
+    setError(null);
+    try {
+      const payload = {
+        ...form,
+        rent: Number(form.rent),
+        securityDeposit: Number(form.securityDeposit || 0),
+        images: editingPg?.images ?? [],
+        isFeatured: editingPg?.isFeatured ?? false,
+        published: editingPg?.published ?? true,
+      };
+      const isEdit = editorMode === 'edit' && editingPg;
+      const response = await fetch(
+        isEdit ? BACKEND_ENDPOINTS.ADMIN.BY_ID(editingPg.id) : BACKEND_ENDPOINTS.ADMIN.PGS,
+        {
+          method: isEdit ? 'PUT' : 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }
+      );
+      if (!response.ok) {
+        throw new Error(await readErrorMessage(response, 'Failed to save PG listing.'));
+      }
+      setEditorMode(null);
+      setEditingPg(null);
+      notifySuccess(isEdit ? 'Listing updated successfully.' : 'Listing created successfully.');
+      await onActionCompleted?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save PG listing.');
+    } finally {
+      setActionState({ id: null, type: null });
+    }
+  };
 
   return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900">
+          <span>Featured Slots Used:</span>
+          <span className="rounded-md bg-white px-2 py-0.5 text-amber-700">
+            {featuredCount} / {MAX_FEATURED}
+          </span>
+        </div>
 
-    <div className="space-y-5">
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className="rounded-xl bg-[#059669] px-4 py-2 text-xs font-bold text-white hover:bg-[#047857] cursor-pointer"
+        >
+          + Create Listing
+        </button>
+      </div>
+
+      {successMsg && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-bold text-emerald-800">
+          {successMsg}
+        </div>
+      )}
 
       {error && (
-        <div className="rounded-xl border border-danger/20 bg-danger-soft/10 p-4 text-sm font-medium text-danger">
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs font-bold text-rose-700">
           {error}
         </div>
       )}
 
-      {items.map(item => {
+      {items.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-8 text-center text-xs font-semibold text-slate-500">
+          No {status === 'ALL' ? '' : status.toLowerCase()} listings found.
+        </div>
+      )}
 
-        const isApproving =
-          actionState.id === item.id &&
-          actionState.type === 'approve';
-
-        const isRejecting =
-          actionState.id === item.id &&
-          actionState.type === 'reject';
-
-        const isProcessing = isApproving || isRejecting;
-
+      {items.map((item) => {
+        const isBusy = actionState.id === item.id;
         return (
           <div
             key={item.id}
             className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-5"
           >
-            {/* HEADER */}
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-3">
-                  <h3 className="text-base font-black text-slate-900">
-                    {item.pgName}
-                  </h3>
+              <div className="space-y-2 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-black text-slate-900">{item.pgName}</h3>
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                       item.approvalStatus === 'APPROVED'
@@ -293,139 +383,251 @@ export function AdminPGList({
                   >
                     {item.approvalStatus}
                   </span>
+                  {item.approvalStatus === 'APPROVED' && (
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                        item.published === false
+                          ? 'bg-slate-200 text-slate-700'
+                          : 'bg-blue-50 text-blue-700 border border-blue-200'
+                      }`}
+                    >
+                      {item.published === false ? 'Unpublished' : 'Published'}
+                    </span>
+                  )}
+                  {item.isFeatured && (
+                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                      ★ Featured
+                    </span>
+                  )}
                 </div>
 
-                <div className="grid gap-2 text-xs text-slate-600 sm:grid-cols-2 lg:grid-cols-4">
-                  <p><strong className="text-slate-900 font-bold">City:</strong> {item.city}</p>
-                  <p><strong className="text-slate-900 font-bold">Rent:</strong> ₹{item.rent}/mo</p>
-                  <p><strong className="text-slate-900 font-bold">Gender:</strong> {item.gender}</p>
-                  <p><strong className="text-slate-900 font-bold">PG ID:</strong> <span className="font-mono text-[11px]">{item.id}</span></p>
+                <div className="grid gap-1.5 text-xs text-slate-600 sm:grid-cols-2 lg:grid-cols-4">
+                  <p><strong className="text-slate-900">Type:</strong> {item.propertyType || 'PG'}</p>
+                  <p><strong className="text-slate-900">Rent:</strong> ₹{item.rent}/mo</p>
+                  <p><strong className="text-slate-900">City:</strong> {item.city}</p>
+                  <p>
+                    <strong className="text-slate-900">Aadhaar:</strong>{' '}
+                    {item.ownerMaskedAadhaar || 'N/A'}
+                  </p>
                 </div>
 
                 {item.approvalStatus === 'REJECTED' && item.rejectionReason && (
-                  <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 p-3">
-                    <p className="text-xs font-bold text-rose-800">Rejection Reason</p>
-                    <p className="mt-0.5 text-xs text-rose-700 font-medium">{item.rejectionReason}</p>
-                  </div>
+                  <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800">
+                    <strong>Rejection Reason:</strong> {item.rejectionReason}
+                  </p>
                 )}
               </div>
 
-              {/* ACTIONS */}
-              <div className="flex flex-wrap gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setSelectedPG(item)}
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-xs transition hover:bg-slate-50 cursor-pointer"
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
                 >
-                  View Full Details
+                  View Details
                 </button>
-
-                {status === 'PENDING' && (
+                <button
+                  type="button"
+                  onClick={() => openEditModal(item)}
+                  className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                >
+                  Edit
+                </button>
+                {item.approvalStatus === 'PENDING' && (
                   <>
                     <button
                       type="button"
+                      disabled={isBusy}
                       onClick={() => approve(item.id)}
-                      disabled={isProcessing}
-                      className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                      className="rounded-xl bg-[#059669] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#047857] disabled:opacity-50 cursor-pointer"
                     >
-                      {isApproving ? 'Approving...' : 'Approve PG'}
+                      Approve
                     </button>
-
                     <button
                       type="button"
+                      disabled={isBusy}
                       onClick={() => openRejectDialog(item.id)}
-                      disabled={isProcessing}
-                      className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                      className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
                     >
                       Reject
                     </button>
                   </>
                 )}
+                {item.approvalStatus === 'APPROVED' && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => togglePublish(item)}
+                    className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    {item.published === false ? 'Publish' : 'Unpublish'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isBusy || (!item.isFeatured && featuredCount >= MAX_FEATURED)}
+                  onClick={() => toggleFeatured(item)}
+                  title={!item.isFeatured && featuredCount >= MAX_FEATURED ? 'Max 6 featured PGs limit reached' : undefined}
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-bold disabled:opacity-50 cursor-pointer ${
+                    item.isFeatured
+                      ? 'border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-amber-50'
+                  }`}
+                >
+                  {item.isFeatured ? 'Unfeature' : 'Feature'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => deletePG(item)}
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                >
+                  Delete
+                </button>
               </div>
             </div>
-
-            {/* REJECTION PANEL */}
-            {status === 'PENDING' && rejectingId === item.id && (
-              <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50/70 p-4">
-                <label className="mb-1.5 block text-xs font-black text-rose-900 tracking-wide">
-                  Official Rejection Reason <span className="text-rose-600">*</span>
-                </label>
-
-                <textarea
-                  value={rejectReason}
-                  onChange={event => setRejectReason(event.target.value)}
-                  placeholder="Explain why this PG listing is being rejected (e.g. missing license, blurred photos)..."
-                  rows={3}
-                  maxLength={1000}
-                  className="w-full rounded-xl border border-rose-200 bg-white px-3.5 py-2.5 text-xs text-slate-900 outline-none focus:border-rose-500 placeholder:text-slate-400"
-                />
-
-                <p className="mt-1 text-right text-[10px] font-bold text-rose-600">
-                  {rejectReason.length}/1000 characters
-                </p>
-
-                <div className="mt-3 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={reject}
-                    disabled={isRejecting || !rejectReason.trim()}
-                    className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-                  >
-                    {isRejecting ? 'Rejecting...' : 'Confirm Rejection'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRejectingId(null);
-                      setRejectReason('');
-                      setError(null);
-                    }}
-                    disabled={isRejecting}
-                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         );
       })}
 
-      {!items.length && (
-        <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center">
-          <p className="text-sm font-black text-slate-900">
-            No Listings Found
-          </p>
-          <p className="mt-1 text-xs font-medium text-slate-500">
-            There are currently no listings in this category.
-          </p>
+      {/* DETAILS MODAL */}
+      {selectedPG && (
+        <PGDetailsModal
+          pg={selectedPG}
+          onClose={() => setSelectedPG(null)}
+          onApprove={selectedPG.approvalStatus === 'PENDING' ? approve : undefined}
+          onReject={selectedPG.approvalStatus === 'PENDING' ? openRejectDialog : undefined}
+        />
+      )}
+
+      {/* MANDATORY REJECTION REASON MODAL */}
+      {rejectingId && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setRejectingId(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-black text-slate-900">Reject PG Listing</h3>
+            <p className="text-xs font-medium text-slate-600">
+              A rejection reason is <strong>mandatory</strong> and will be shown clearly to the owner on their panel.
+            </p>
+            <textarea
+              rows={4}
+              maxLength={1000}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Explain why this listing is being rejected (e.g. blurry photos, incorrect address)..."
+              className="w-full rounded-xl border border-slate-200 p-3 text-xs font-semibold outline-none focus:border-rose-500"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectingId(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!rejectReason.trim() || actionState.type === 'reject'}
+                onClick={reject}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+              >
+                Confirm Reject
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {selectedPG && (
+      {/* CREATE / EDIT MODAL */}
+      {editorMode && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/60 p-4"
+          onClick={() => setEditorMode(null)}
+        >
+          <form
+            onSubmit={handleSaveEditor}
+            onClick={(e) => e.stopPropagation()}
+            className="my-8 w-full max-w-2xl rounded-3xl bg-white p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-lg font-black text-slate-900">
+                {editorMode === 'edit' ? `Edit Listing: ${editingPg?.pgName}` : 'Create New PG Listing'}
+              </h3>
+              <button type="button" onClick={() => setEditorMode(null)} className="text-slate-400 hover:text-slate-800 cursor-pointer">✕</button>
+            </div>
 
-        <PGDetailsModal
-          pg={selectedPG}
-          onClose={() =>
-            setSelectedPG(null)
-          }
-          onApprove={
-            status === 'PENDING'
-              ? approve
-              : undefined
-          }
-          onReject={
-            status === 'PENDING'
-              ? openRejectDialog
-              : undefined
-          }
-        />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <input required placeholder="PG Name" value={form.pgName} onChange={(e) => setForm({ ...form, pgName: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              <select value={form.propertyType} onChange={(e) => setForm({ ...form, propertyType: e.target.value as PropertyType })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                <option value="PG">PG</option>
+                <option value="ROOM">ROOM</option>
+                <option value="FLAT">FLAT</option>
+              </select>
+              <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as EditFormState['category'] })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                <option value="HOSTEL">HOSTEL</option>
+                <option value="BOYS">BOYS</option>
+                <option value="GIRLS">GIRLS</option>
+                <option value="CO_LIVING">CO_LIVING</option>
+              </select>
+              <select value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value as EditFormState['gender'] })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                <option value="MALE">MALE</option>
+                <option value="FEMALE">FEMALE</option>
+                <option value="UNISEX">UNISEX</option>
+              </select>
+              <select value={form.roomType} onChange={(e) => setForm({ ...form, roomType: e.target.value as EditFormState['roomType'] })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold">
+                <option value="SINGLE">SINGLE</option>
+                <option value="DOUBLE">DOUBLE</option>
+                <option value="TRIPLE">TRIPLE</option>
+                <option value="FOUR_SHARING">FOUR_SHARING</option>
+              </select>
+              <input required type="number" min="1" placeholder="Monthly Rent (₹)" value={form.rent} onChange={(e) => setForm({ ...form, rent: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              <input type="number" min="0" placeholder="Security Deposit (₹)" value={form.securityDeposit} onChange={(e) => setForm({ ...form, securityDeposit: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              <input required placeholder="Notice Period" value={form.noticePeriod} onChange={(e) => setForm({ ...form, noticePeriod: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              <input required placeholder="Full Address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold sm:col-span-2" />
+              <input required placeholder="Landmark" value={form.landmark} onChange={(e) => setForm({ ...form, landmark: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              <input required placeholder="Pincode (6 digits)" maxLength={6} value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              <input required placeholder="City" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+              <input required placeholder="State" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+            </div>
 
+            <textarea placeholder="Description" rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />
+
+            <div className="flex flex-wrap gap-3 text-xs font-bold text-slate-700">
+              {([
+                ['foodAvailable', 'Food'],
+                ['wifiAvailable', 'Wi-Fi'],
+                ['acAvailable', 'AC'],
+                ['parkingAvailable', 'Parking'],
+                ['laundryAvailable', 'Laundry'],
+                ['powerBackup', 'Power Backup'],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form[key]}
+                    onChange={(e) => setForm({ ...form, [key]: e.target.checked })}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+              <button type="button" onClick={() => setEditorMode(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={actionState.type === 'save'} className="rounded-xl bg-[#059669] px-5 py-2 text-xs font-bold text-white hover:bg-[#047857] disabled:opacity-50 cursor-pointer">
+                {actionState.type === 'save' ? 'Saving...' : editorMode === 'edit' ? 'Save Changes' : 'Create Listing'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
-
     </div>
-
   );
 }

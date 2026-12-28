@@ -93,6 +93,15 @@ export const BACKEND_ENDPOINTS = {
 
     PGS: "/api/admin/pgs",
 
+    BY_ID: (id: string) =>
+      `/api/admin/pgs/${encodeURIComponent(id)}`,
+
+    PUBLISH_PG: (id: string) =>
+      `/api/admin/pgs/${encodeURIComponent(id)}/publish`,
+
+    FEATURED_PG: (id: string) =>
+      `/api/admin/pgs/${encodeURIComponent(id)}/featured`,
+
     APPROVE_PG: (id: string) =>
       `/api/admin/pgs/${encodeURIComponent(id)}/approve`,
 
