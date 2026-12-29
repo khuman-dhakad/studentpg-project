@@ -3,6 +3,7 @@ package com.studentpg.modules.admin.service;
 import com.studentpg.common.exception.ConflictException;
 import com.studentpg.common.exception.ResourceNotFoundException;
 import com.studentpg.common.util.AadhaarUtils;
+import com.studentpg.common.util.VerificationDocumentRef;
 import com.studentpg.modules.admin.dto.response.AdminDashboardOverviewResponse;
 import com.studentpg.modules.admin.dto.response.AdminDashboardOverviewResponse.*;
 import com.studentpg.modules.pg.entity.ApprovalStatus;
@@ -10,6 +11,7 @@ import com.studentpg.modules.pg.entity.PG;
 import com.studentpg.modules.pg.entity.PGImage;
 import com.studentpg.modules.pg.entity.PropertyType;
 import com.studentpg.modules.pg.repository.PGRepository;
+import com.studentpg.modules.pg.repository.UnassignedImageUploadRepository;
 import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.entity.VerificationStatus;
 import com.studentpg.modules.owner.repository.OwnerRepository;
@@ -42,6 +44,7 @@ public class AdminService {
     private final OwnerRepository ownerRepository;
     private final com.studentpg.infrastructure.cloudinary.CloudinaryService cloudinaryService;
     private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
+    private final UnassignedImageUploadRepository unassignedImageUploadRepository;
 
 
     /*
@@ -55,19 +58,30 @@ public class AdminService {
             PGRepository pgRepository,
             OwnerRepository ownerRepository,
             com.studentpg.infrastructure.cloudinary.CloudinaryService cloudinaryService,
-            org.springframework.data.mongodb.core.MongoTemplate mongoTemplate
+            org.springframework.data.mongodb.core.MongoTemplate mongoTemplate,
+            UnassignedImageUploadRepository unassignedImageUploadRepository
     ) {
         this.pgRepository = pgRepository;
         this.ownerRepository = ownerRepository;
         this.cloudinaryService = cloudinaryService;
         this.mongoTemplate = mongoTemplate;
+        this.unassignedImageUploadRepository = unassignedImageUploadRepository;
+    }
+
+    public AdminService(
+            PGRepository pgRepository,
+            OwnerRepository ownerRepository,
+            com.studentpg.infrastructure.cloudinary.CloudinaryService cloudinaryService,
+            org.springframework.data.mongodb.core.MongoTemplate mongoTemplate
+    ) {
+        this(pgRepository, ownerRepository, cloudinaryService, mongoTemplate, null);
     }
 
     public AdminService(
             PGRepository pgRepository,
             OwnerRepository ownerRepository
     ) {
-        this(pgRepository, ownerRepository, null, null);
+        this(pgRepository, ownerRepository, null, null, null);
     }
 
         public List<OwnerVerificationAdminResponse> getOwnerVerifications(String status) {
@@ -83,9 +97,27 @@ public class AdminService {
                                 .toList();
         }
 
-            public VerificationDocument getVerificationDocument(String ownerId) {
+    public VerificationDocument getVerificationDocument(String ownerId) {
+        return getVerificationDocument(ownerId, null);
+    }
+
+    public VerificationDocument getVerificationDocument(String ownerId, String expectedDocumentRef) {
         Owner owner = ownerRepository.findById(ownerId)
                 .orElseThrow(() -> new IllegalArgumentException("Owner not found."));
+
+        String currentDocumentRef = VerificationDocumentRef.compute(
+                owner.getId(),
+                owner.getVerificationDocumentPublicId(),
+                owner.getVerificationSubmittedAt()
+        );
+        if (expectedDocumentRef != null && !expectedDocumentRef.isBlank()) {
+            if (!VerificationDocumentRef.isValidFormat(expectedDocumentRef)) {
+                throw new IllegalArgumentException("Invalid document reference.");
+            }
+            if (!VerificationDocumentRef.matches(expectedDocumentRef, currentDocumentRef)) {
+                throw new ConflictException("This verification document has changed. Please refresh and review the latest document.");
+            }
+        }
 
         // 1. Try private/authenticated Cloudinary storage
         if (owner.getVerificationDocumentPublicId() != null && !owner.getVerificationDocumentPublicId().isBlank()) {
@@ -104,7 +136,8 @@ public class AdminService {
                 return new VerificationDocument(
                         data,
                         owner.getVerificationDocumentContentType() != null ? owner.getVerificationDocumentContentType() : "application/pdf",
-                        owner.getVerificationDocumentFilename() != null ? owner.getVerificationDocumentFilename() : "verification-document");
+                        owner.getVerificationDocumentFilename() != null ? owner.getVerificationDocumentFilename() : "verification-document",
+                        currentDocumentRef);
             } catch (IllegalStateException ex) {
                 throw ex;
             } catch (Exception ex) {
@@ -118,7 +151,8 @@ public class AdminService {
             return new VerificationDocument(
                     owner.getVerificationDocumentData(),
                     owner.getVerificationDocumentContentType() != null ? owner.getVerificationDocumentContentType() : "application/pdf",
-                    owner.getVerificationDocumentFilename() != null ? owner.getVerificationDocumentFilename() : "verification-document");
+                    owner.getVerificationDocumentFilename() != null ? owner.getVerificationDocumentFilename() : "verification-document",
+                    currentDocumentRef);
         }
 
         // 3. Fallback to legacy MongoDB document binary via MongoTemplate
@@ -136,7 +170,8 @@ public class AdminService {
                     return new VerificationDocument(
                             data,
                             owner.getVerificationDocumentContentType() != null ? owner.getVerificationDocumentContentType() : "application/pdf",
-                            owner.getVerificationDocumentFilename() != null ? owner.getVerificationDocumentFilename() : "verification-document");
+                            owner.getVerificationDocumentFilename() != null ? owner.getVerificationDocumentFilename() : "verification-document",
+                            currentDocumentRef);
                 }
             }
         }
@@ -148,37 +183,8 @@ public class AdminService {
                 value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
                 allEntries = true
         )
-        public String approveOwnerVerification(String ownerId) {
-                if (mongoTemplate == null) {
-                        throw new IllegalStateException("Owner verification persistence is unavailable.");
-                }
-                if (ownerId == null || ownerId.isBlank()) {
-                        throw new IllegalArgumentException("Owner ID is required.");
-                }
-                Instant now = Instant.now();
-                org.springframework.data.mongodb.core.query.Query query =
-                        new org.springframework.data.mongodb.core.query.Query(
-                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(ownerId.trim())
-                                        .and("verificationStatus").is(VerificationStatus.PENDING));
-                org.springframework.data.mongodb.core.query.Update update =
-                        new org.springframework.data.mongodb.core.query.Update()
-                                .set("verificationStatus", VerificationStatus.VERIFIED)
-                                .set("verificationReviewedAt", now)
-                                .set("verifiedAt", now)
-                                .set("verificationReviewedBy", getCurrentAdminEmail())
-                                .set("verificationRejectionReason", null);
-                Owner updated = mongoTemplate.findAndModify(
-                        query,
-                        update,
-                        org.springframework.data.mongodb.core.FindAndModifyOptions.options().returnNew(true),
-                        Owner.class
-                );
-                if (updated == null) {
-                        if (ownerRepository.findById(ownerId.trim()).isEmpty()) {
-                                throw new IllegalArgumentException("Owner not found.");
-                        }
-                        throw new ConflictException("Owner verification status has already changed. Please refresh and review again.");
-                }
+        public String approveOwnerVerification(String ownerId, String expectedDocumentRef) {
+                reviewOwnerVerificationAtomically(ownerId, expectedDocumentRef, VerificationStatus.VERIFIED, null);
                 return "Owner verification approved successfully.";
         }
 
@@ -186,28 +192,59 @@ public class AdminService {
                 value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
                 allEntries = true
         )
-        public String rejectOwnerVerification(String ownerId, String reason) {
+        public String rejectOwnerVerification(String ownerId, String reason, String expectedDocumentRef) {
                 if (reason == null || reason.isBlank()) {
                         throw new IllegalArgumentException("Rejection reason is required.");
                 }
+                reviewOwnerVerificationAtomically(ownerId, expectedDocumentRef, VerificationStatus.REJECTED, reason.trim());
+                return "Owner verification rejected.";
+        }
+
+        private void reviewOwnerVerificationAtomically(
+                String ownerId,
+                String expectedDocumentRef,
+                VerificationStatus targetStatus,
+                String trimmedReason
+        ) {
                 if (mongoTemplate == null) {
                         throw new IllegalStateException("Owner verification persistence is unavailable.");
                 }
                 if (ownerId == null || ownerId.isBlank()) {
                         throw new IllegalArgumentException("Owner ID is required.");
                 }
+                if (!VerificationDocumentRef.isValidFormat(expectedDocumentRef)) {
+                        throw new IllegalArgumentException("Invalid document reference.");
+                }
+
+                String trimmedId = ownerId.trim();
+                Owner snapshot = ownerRepository.findById(trimmedId)
+                        .orElseThrow(() -> new IllegalArgumentException("Owner not found."));
+
+                String snapshotRef = VerificationDocumentRef.compute(
+                        snapshot.getId(),
+                        snapshot.getVerificationDocumentPublicId(),
+                        snapshot.getVerificationSubmittedAt()
+                );
+                if (snapshot.getVerificationStatus() != VerificationStatus.PENDING
+                        || !VerificationDocumentRef.matches(expectedDocumentRef, snapshotRef)) {
+                        throw new ConflictException("This verification document has changed or was already reviewed. Please refresh and review the latest document.");
+                }
+
                 Instant now = Instant.now();
                 org.springframework.data.mongodb.core.query.Query query =
                         new org.springframework.data.mongodb.core.query.Query(
-                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(ownerId.trim())
-                                        .and("verificationStatus").is(VerificationStatus.PENDING));
+                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(trimmedId)
+                                        .and("verificationStatus").is(VerificationStatus.PENDING)
+                                        .and("verificationDocumentPublicId").is(snapshot.getVerificationDocumentPublicId())
+                                        .and("verificationSubmittedAt").is(snapshot.getVerificationSubmittedAt()));
                 org.springframework.data.mongodb.core.query.Update update =
                         new org.springframework.data.mongodb.core.query.Update()
-                                .set("verificationStatus", VerificationStatus.REJECTED)
+                                .set("verificationStatus", targetStatus)
                                 .set("verificationReviewedAt", now)
-                                .set("verifiedAt", null)
+                                .set("verifiedAt", targetStatus == VerificationStatus.VERIFIED ? now : null)
                                 .set("verificationReviewedBy", getCurrentAdminEmail())
-                                .set("verificationRejectionReason", reason.trim());
+                                .set("verificationRejectionReason", targetStatus == VerificationStatus.REJECTED ? trimmedReason : null);
+
                 Owner updated = mongoTemplate.findAndModify(
                         query,
                         update,
@@ -215,29 +252,34 @@ public class AdminService {
                         Owner.class
                 );
                 if (updated == null) {
-                        if (ownerRepository.findById(ownerId.trim()).isEmpty()) {
-                                throw new IllegalArgumentException("Owner not found.");
-                        }
-                        throw new ConflictException("Owner verification status has already changed. Please refresh and review again.");
+                        throw new ConflictException("This verification document has changed or was already reviewed. Please refresh and review the latest document.");
                 }
-                return "Owner verification rejected.";
         }
 
             private OwnerVerificationAdminResponse toOwnerVerificationResponse(Owner owner) {
         String secureDocumentUrl = "/api/admin/owner-verifications/" + owner.getId() + "/document";
+        String documentRef = VerificationDocumentRef.compute(
+                owner.getId(),
+                owner.getVerificationDocumentPublicId(),
+                owner.getVerificationSubmittedAt()
+        );
         String displayedDocumentNumber = "AADHAAR".equalsIgnoreCase(owner.getVerificationDocumentType())
                 ? com.studentpg.common.util.AadhaarUtils.mask(owner.getVerificationDocumentNumber())
                 : owner.getVerificationDocumentNumber();
         return new OwnerVerificationAdminResponse(
                 owner.getId(), owner.getName(), owner.getEmail(), owner.getPhone(),
                 owner.getVerificationLegalName(), owner.getVerificationDocumentType(),
-                displayedDocumentNumber, secureDocumentUrl,
+                displayedDocumentNumber, secureDocumentUrl, documentRef,
                 owner.getVerificationStatus(), owner.getVerificationSubmittedAt(),
                 owner.getVerificationReviewedAt(), owner.getVerificationReviewedBy(),
                 owner.getVerificationRejectionReason());
     }
 
-        public record VerificationDocument(byte[] data, String contentType, String filename) {}
+        public record VerificationDocument(byte[] data, String contentType, String filename, String documentRef) {
+                public VerificationDocument(byte[] data, String contentType, String filename) {
+                        this(data, contentType, filename, "");
+                }
+        }
 
 
     /*
@@ -649,6 +691,7 @@ public PG createPG(PG pg) {
         throw new IllegalArgumentException("PG data is required.");
     }
     pg.setId(null);
+    pg.setVersion(null);
     if (pg.getPropertyType() == null) {
         pg.setPropertyType(PropertyType.PG);
     }
@@ -683,6 +726,15 @@ public PG updatePG(String id, PG updatedPG) {
     PG existing = pgRepository
             .findById(id.trim())
             .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
+
+    if (!Objects.equals(updatedPG.getVersion(), existing.getVersion())) {
+        if (updatedPG.getVersion() == null) {
+            throw new ConflictException(
+                    "Listing version is required. Please refresh the listing and try again.");
+        }
+        throw new ConflictException(
+                "This listing was updated by another request. Please refresh and try again.");
+    }
 
     if (updatedPG.isFeatured() && !existing.isFeatured()
             && pgRepository.countByIsFeaturedTrue() >= MAX_FEATURED_PGS) {
@@ -765,9 +817,18 @@ private void validateAdminPgImages(List<PGImage> submittedImages, List<PGImage> 
                 || !com.studentpg.modules.pg.service.PGService.isValidPgImageUrl(publicId, img.getUrl(), cloudName)) {
             throw new IllegalArgumentException("Invalid image URL or public ID.");
         }
-        if (pgRepository.existsByImagesPublicId(publicId)) {
-            throw new IllegalStateException("Image is already assigned to another PG listing.");
+        if (unassignedImageUploadRepository == null) {
+            throw new IllegalStateException("Image ownership verification is unavailable.");
         }
+        if (unassignedImageUploadRepository.findByPublicId(publicId).isPresent()) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Administrators cannot attach an owner's unassigned upload.");
+        }
+        if (pgRepository.existsByImagesPublicId(publicId)) {
+            throw new ConflictException("Image is already assigned to another PG listing.");
+        }
+        // Admin UI has no authorized image upload workflow; block arbitrary unowned new attachments.
+        throw new IllegalArgumentException("Attaching new images requires an authorized owner upload.");
     }
 }
 
@@ -831,12 +892,14 @@ public String deletePG(String id) {
 
     pgRepository.delete(pg);
 
-    if (cloudinaryService != null && pg.getImages() != null) {
+    if (cloudinaryService != null && unassignedImageUploadRepository != null && pg.getImages() != null) {
         for (PGImage img : pg.getImages()) {
             if (img != null && img.getPublicId() != null && !img.getPublicId().isBlank()
                     && com.studentpg.modules.pg.service.PGService.isSafePgAssetPublicId(img.getPublicId())) {
                 try {
-                    if (!pgRepository.existsByImagesPublicId(img.getPublicId())) {
+                    boolean referencedByUpload =
+                            unassignedImageUploadRepository.findByPublicId(img.getPublicId()).isPresent();
+                    if (!pgRepository.existsByImagesPublicId(img.getPublicId()) && !referencedByUpload) {
                         cloudinaryService.deleteImage(img.getPublicId());
                     }
                 } catch (Exception ex) {
@@ -845,6 +908,10 @@ public String deletePG(String id) {
                 }
             }
         }
+    } else if (cloudinaryService != null && unassignedImageUploadRepository == null
+            && pg.getImages() != null && !pg.getImages().isEmpty()) {
+        logger.warn("Skipping Cloudinary image cleanup for deleted PG {} because upload ownership repository is unavailable.",
+                id);
     }
 
     return "PG deleted successfully.";

@@ -1,11 +1,14 @@
 package com.studentpg.modules.pg.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.studentpg.modules.owner.entity.Owner;
 
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.Transient;
+import org.springframework.data.annotation.Version;
+import org.springframework.data.domain.Persistable;
 import org.springframework.data.mongodb.core.geo.GeoJsonPoint;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.index.CompoundIndexes;
@@ -45,7 +48,7 @@ import com.studentpg.modules.pg.entity.ApprovalStatus;
                 def = "{'approvalStatus': 1, 'submittedAt': -1}"
         )
 })
-public class PG {
+public class PG implements Persistable<String> {
 
 
 
@@ -54,6 +57,9 @@ public class PG {
 
     @Id
     private String id;
+
+    @Version
+    private Long version;
 
     @Indexed
     private String ownerId;
@@ -301,6 +307,20 @@ public void setApprovedAt(java.time.Instant approvedAt) {
 
     public void setId(String id) {
         this.id = id;
+    }
+
+    public Long getVersion() {
+        return version;
+    }
+
+    public void setVersion(Long version) {
+        this.version = version;
+    }
+
+    @Override
+    @JsonIgnore
+    public boolean isNew() {
+        return id == null || id.isBlank();
     }
 
 

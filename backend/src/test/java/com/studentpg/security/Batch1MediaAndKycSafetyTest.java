@@ -64,6 +64,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -103,7 +104,7 @@ class Batch1MediaAndKycSafetyTest {
         pgService = new PGService(pgRepository, ownerRepository, cloudinaryService, unassignedRepo);
         ownerService = new OwnerService(ownerRepository, adminRepository, jwtService, cloudinaryService,
                 mock(com.studentpg.infrastructure.email.EmailService.class), passwordEncoder, mongoTemplate);
-        adminService = new AdminService(pgRepository, ownerRepository, cloudinaryService, mongoTemplate);
+        adminService = new AdminService(pgRepository, ownerRepository, cloudinaryService, mongoTemplate, unassignedRepo);
     }
 
     @AfterEach
@@ -128,6 +129,16 @@ class Batch1MediaAndKycSafetyTest {
         TestingAuthenticationToken auth = new TestingAuthenticationToken(email, "pw", "ROLE_ADMIN");
         auth.setAuthenticated(true);
         SecurityContextHolder.getContext().setAuthentication(auth);
+    }
+
+    private UnassignedImageUpload ownedRecord(String suffix, String ownerId) {
+        PGImage img = validImg(suffix);
+        return new UnassignedImageUpload(img.getPublicId(), ownerId, Instant.now(), img.getUrl(), "jpg", "image");
+    }
+
+    private CloudinaryService.UploadedPgImage uploadedMeta(String suffix) {
+        PGImage img = validImg(suffix);
+        return new CloudinaryService.UploadedPgImage(img.getPublicId(), img.getUrl(), "jpg", "image");
     }
 
     private PGImage validImg(String suffix) {
@@ -298,12 +309,12 @@ class Batch1MediaAndKycSafetyTest {
         when(ownerRepository.findByEmailIgnoreCase("a@example.com")).thenReturn(Optional.of(owner));
         when(cloudinaryService.getCloudName()).thenReturn(CLOUD_NAME);
 
-        UnassignedImageUpload shared = new UnassignedImageUpload("studentpg/shared", "owner-a", Instant.now());
+        UnassignedImageUpload shared = ownedRecord("shared", "owner-a");
         when(unassignedRepo.findByPublicId("studentpg/shared")).thenReturn(Optional.of(shared));
-        lenient().when(unassignedRepo.findByPublicId("studentpg/u2")).thenReturn(Optional.of(new UnassignedImageUpload("studentpg/u2", "owner-a", Instant.now())));
-        lenient().when(unassignedRepo.findByPublicId("studentpg/u3")).thenReturn(Optional.of(new UnassignedImageUpload("studentpg/u3", "owner-a", Instant.now())));
-        lenient().when(unassignedRepo.findByPublicId("studentpg/u4")).thenReturn(Optional.of(new UnassignedImageUpload("studentpg/u4", "owner-a", Instant.now())));
-        lenient().when(unassignedRepo.findByPublicId("studentpg/u5")).thenReturn(Optional.of(new UnassignedImageUpload("studentpg/u5", "owner-a", Instant.now())));
+        lenient().when(unassignedRepo.findByPublicId("studentpg/u2")).thenReturn(Optional.of(ownedRecord("u2", "owner-a")));
+        lenient().when(unassignedRepo.findByPublicId("studentpg/u3")).thenReturn(Optional.of(ownedRecord("u3", "owner-a")));
+        lenient().when(unassignedRepo.findByPublicId("studentpg/u4")).thenReturn(Optional.of(ownedRecord("u4", "owner-a")));
+        lenient().when(unassignedRepo.findByPublicId("studentpg/u5")).thenReturn(Optional.of(ownedRecord("u5", "owner-a")));
 
         AtomicBoolean sharedClaimed = new AtomicBoolean(false);
         when(unassignedRepo.deleteByPublicIdAndOwnerId("studentpg/shared", "owner-a"))
@@ -371,9 +382,9 @@ class Batch1MediaAndKycSafetyTest {
         PGImage img2 = validImg("2");
         PGImage img3 = validImg("3");
 
-        UnassignedImageUpload r1 = new UnassignedImageUpload(img1.getPublicId(), "owner-a", Instant.now());
-        UnassignedImageUpload r2 = new UnassignedImageUpload(img2.getPublicId(), "owner-a", Instant.now());
-        UnassignedImageUpload r3 = new UnassignedImageUpload(img3.getPublicId(), "owner-a", Instant.now());
+        UnassignedImageUpload r1 = ownedRecord("1", "owner-a");
+        UnassignedImageUpload r2 = ownedRecord("2", "owner-a");
+        UnassignedImageUpload r3 = ownedRecord("3", "owner-a");
         when(unassignedRepo.findByPublicId(img1.getPublicId())).thenReturn(Optional.of(r1));
         when(unassignedRepo.findByPublicId(img2.getPublicId())).thenReturn(Optional.of(r2));
         when(unassignedRepo.findByPublicId(img3.getPublicId())).thenReturn(Optional.of(r3));
@@ -396,8 +407,9 @@ class Batch1MediaAndKycSafetyTest {
     @Test
     void uploadSingleImagePreservesCloudinaryAssetOnAmbiguousSaveAndCleansUpOnDefiniteError() throws Exception {
         authenticate("owner-a", "a@example.com");
-        PGImage uploaded = validImg("u-ambig");
-        when(cloudinaryService.uploadImage(any())).thenReturn(uploaded);
+        CloudinaryService.UploadedPgImage uploaded = uploadedMeta("u-ambig");
+        when(cloudinaryService.getCloudName()).thenReturn(CLOUD_NAME);
+        when(cloudinaryService.uploadImageWithMetadata(any())).thenReturn(uploaded);
 
         when(unassignedRepo.save(any()))
                 .thenThrow(new DataAccessResourceFailureException("write timeout"))
@@ -411,11 +423,11 @@ class Batch1MediaAndKycSafetyTest {
                 .isInstanceOf(DuplicateKeyException.class);
         verify(cloudinaryService, never()).deleteImage(anyString());
 
-        when(pgRepository.existsByImagesPublicId(uploaded.getPublicId())).thenReturn(false);
-        when(unassignedRepo.findByPublicId(uploaded.getPublicId())).thenReturn(Optional.empty());
+        when(pgRepository.existsByImagesPublicId(uploaded.publicId())).thenReturn(false);
+        when(unassignedRepo.findByPublicId(uploaded.publicId())).thenReturn(Optional.empty());
         assertThatThrownBy(() -> pgService.uploadSingleImage(new MockMultipartFile("image", "p.png", "image/png", validPng())))
                 .isInstanceOf(IllegalArgumentException.class);
-        verify(cloudinaryService).deleteImage(uploaded.getPublicId());
+        verify(cloudinaryService).deleteImage(uploaded.publicId());
     }
 
     @Test
@@ -425,7 +437,8 @@ class Batch1MediaAndKycSafetyTest {
         existing.setId("pg-1");
         existing.setOwnerId("owner-a");
         when(pgRepository.findById("pg-1")).thenReturn(Optional.of(existing));
-        when(cloudinaryService.uploadImage(any())).thenReturn(validImg("new-1"));
+        when(cloudinaryService.getCloudName()).thenReturn(CLOUD_NAME);
+        when(cloudinaryService.uploadImageWithMetadata(any())).thenReturn(uploadedMeta("new-1"));
         when(pgRepository.save(any(PG.class))).thenThrow(new DataAccessResourceFailureException("socket timeout"));
 
         MockMultipartFile file = new MockMultipartFile("images", "room.png", "image/png", validPng());
@@ -446,8 +459,9 @@ class Batch1MediaAndKycSafetyTest {
         existing.setId("pg-2");
         existing.setOwnerId("owner-a");
         when(pgRepository.findById("pg-2")).thenReturn(Optional.of(existing));
-        when(cloudinaryService.uploadImage(any()))
-                .thenReturn(validImg("first-ok"))
+        when(cloudinaryService.getCloudName()).thenReturn(CLOUD_NAME);
+        when(cloudinaryService.uploadImageWithMetadata(any()))
+                .thenReturn(uploadedMeta("first-ok"))
                 .thenThrow(new IOException("second failed"));
 
         MockMultipartFile file = new MockMultipartFile("images", "room.png", "image/png", validPng());
@@ -487,7 +501,7 @@ class Batch1MediaAndKycSafetyTest {
     }
 
     @Test
-    void adminCreatePGRejectsIssueReportDuplicateAndSpoofedImages() {
+    void adminCreatePGRefusesNewOwnerUploadAndUnownedImagesWhilePreservingExistingOnEdit() {
         when(cloudinaryService.getCloudName()).thenReturn(CLOUD_NAME);
         PG issuePg = basePg(List.of(new PGImage("studentpg/Issue-Reports/1",
                 "https://res.cloudinary.com/demo/image/upload/v1/studentpg/Issue-Reports/1.jpg")));
@@ -497,23 +511,140 @@ class Batch1MediaAndKycSafetyTest {
         PG dupPg = basePg(List.of(validImg("a"), validImg("a")));
         assertThatThrownBy(() -> adminService.createPG(dupPg))
                 .isInstanceOf(IllegalArgumentException.class);
+
+        when(unassignedRepo.findByPublicId("studentpg/owner-draft"))
+                .thenReturn(Optional.of(new UnassignedImageUpload("studentpg/owner-draft", "owner-a", Instant.now())));
+        PG stealDraft = basePg(List.of(validImg("owner-draft")));
+        assertThatThrownBy(() -> adminService.createPG(stealDraft))
+                .isInstanceOf(AccessDeniedException.class);
+
+        when(unassignedRepo.findByPublicId("studentpg/arbitrary-new")).thenReturn(Optional.empty());
+        when(pgRepository.existsByImagesPublicId("studentpg/arbitrary-new")).thenReturn(false);
+        PG unownedNew = basePg(List.of(validImg("arbitrary-new")));
+        assertThatThrownBy(() -> adminService.createPG(unownedNew))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("authorized owner upload");
+
+        // Admin edit preserving existing images still succeeds
+        PG existing = basePg(List.of(new PGImage("legacy_1", "/areas/mp-nagar.jpg")));
+        existing.setId("pg-edit");
+        existing.setVersion(2L);
+        when(pgRepository.findById("pg-edit")).thenReturn(Optional.of(existing));
+        when(pgRepository.save(existing)).thenReturn(existing);
+        PG editReq = basePg(List.of(new PGImage("legacy_1", "/areas/mp-nagar.jpg")));
+        editReq.setVersion(2L);
+        assertThat(adminService.updatePG("pg-edit", editReq).getId()).isEqualTo("pg-edit");
+
+        // Stale client version rejected with 409 ConflictException
+        PG staleAdminEdit = basePg(List.of(new PGImage("legacy_1", "/areas/mp-nagar.jpg")));
+        staleAdminEdit.setVersion(1L);
+        assertThatThrownBy(() -> adminService.updatePG("pg-edit", staleAdminEdit))
+                .isInstanceOf(ConflictException.class);
+
+        // Missing client version on versioned PG rejected with 409 ConflictException
+        PG missingVerAdminEdit = basePg(List.of(new PGImage("legacy_1", "/areas/mp-nagar.jpg")));
+        missingVerAdminEdit.setVersion(null);
+        assertThatThrownBy(() -> adminService.updatePG("pg-edit", missingVerAdminEdit))
+                .isInstanceOf(ConflictException.class);
+
+        // Legacy PG with null version accepts null version edit
+        PG legacyNullVer = basePg(List.of(new PGImage("legacy_1", "/areas/mp-nagar.jpg")));
+        legacyNullVer.setId("pg-legacy-null");
+        legacyNullVer.setVersion(null);
+        when(pgRepository.findById("pg-legacy-null")).thenReturn(Optional.of(legacyNullVer));
+        when(pgRepository.save(legacyNullVer)).thenReturn(legacyNullVer);
+        assertThat(adminService.updatePG("pg-legacy-null", missingVerAdminEdit).getId()).isEqualTo("pg-legacy-null");
     }
 
     @Test
-    void adminKycReviewUsesAtomicConditionalUpdateAndReturnsConflictOnStateChange() {
+    void ownerUpdatePGRejectsMissingOrStaleVersionBeforeClaimingUploads() {
+        authenticate("owner-a", "a@example.com");
+        PG existing = basePg(List.of(validImg("1"), validImg("2"), validImg("3")));
+        existing.setId("pg-ver");
+        existing.setOwnerId("owner-a");
+        existing.setVersion(3L);
+        when(pgRepository.findById("pg-ver")).thenReturn(Optional.of(existing));
+
+        PG missingVer = basePg(List.of(validImg("1"), validImg("2"), validImg("4")));
+        missingVer.setVersion(null);
+        assertThatThrownBy(() -> pgService.updatePG("pg-ver", missingVer))
+                .isInstanceOf(ConflictException.class);
+
+        PG staleVer = basePg(List.of(validImg("1"), validImg("2"), validImg("4")));
+        staleVer.setVersion(2L);
+        assertThatThrownBy(() -> pgService.updatePG("pg-ver", staleVer))
+                .isInstanceOf(ConflictException.class);
+
+        verifyNoInteractions(unassignedRepo);
+        verify(pgRepository, never()).save(any());
+    }
+
+    @Test
+    void deletePGPreservesCloudinaryAssetsOnConflictFailureOrActiveUploadRef() throws Exception {
+        authenticate("owner-a", "a@example.com");
+        PG existing = basePg(List.of(validImg("d1"), validImg("d2")));
+        existing.setId("pg-del-1");
+        existing.setOwnerId("owner-a");
+        existing.setVersion(1L);
+        when(pgRepository.findById("pg-del-1")).thenReturn(Optional.of(existing));
+        org.mockito.Mockito.doThrow(new org.springframework.dao.OptimisticLockingFailureException("stale"))
+                .when(pgRepository).delete(existing);
+
+        assertThatThrownBy(() -> pgService.deletePG("pg-del-1"))
+                .isInstanceOf(org.springframework.dao.OptimisticLockingFailureException.class);
+        verifyNoInteractions(cloudinaryService);
+
         authenticateAdmin("admin@studentpg.in");
+        org.mockito.Mockito.doThrow(new DataAccessResourceFailureException("db down"))
+                .when(pgRepository).delete(existing);
+        assertThatThrownBy(() -> adminService.deletePG("pg-del-1"))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+        verifyNoInteractions(cloudinaryService);
+
+        org.mockito.Mockito.doNothing().when(pgRepository).delete(existing);
+        when(pgRepository.existsByImagesPublicId("studentpg/d1")).thenReturn(false);
+        when(pgRepository.existsByImagesPublicId("studentpg/d2")).thenReturn(false);
+        when(unassignedRepo.findByPublicId("studentpg/d1"))
+                .thenReturn(Optional.of(new UnassignedImageUpload("studentpg/d1", "owner-a", Instant.now())));
+        when(unassignedRepo.findByPublicId("studentpg/d2")).thenReturn(Optional.empty());
+
+        adminService.deletePG("pg-del-1");
+        verify(cloudinaryService, never()).deleteImage("studentpg/d1");
+        verify(cloudinaryService).deleteImage("studentpg/d2");
+    }
+
+    @Test
+    void adminKycReviewUsesAtomicConditionalUpdateAndRejectsStaleOrMalformedDocumentRef() {
+        authenticateAdmin("admin@studentpg.in");
+        Owner pendingOwner = new Owner();
+        pendingOwner.setId("owner-1");
+        pendingOwner.setVerificationStatus(VerificationStatus.PENDING);
+        pendingOwner.setVerificationDocumentPublicId("studentpg/owner-verifications/doc-a");
+        Instant subAt = Instant.parse("2026-12-29T05:00:00Z");
+        pendingOwner.setVerificationSubmittedAt(subAt);
+        String refA = com.studentpg.common.util.VerificationDocumentRef.compute("owner-1", "studentpg/owner-verifications/doc-a", subAt);
+        String wrongRef = "f".repeat(64);
+
+        assertThatThrownBy(() -> adminService.approveOwnerVerification("owner-1", "bad-ref"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        when(ownerRepository.findById("owner-1")).thenReturn(Optional.of(pendingOwner));
+        assertThatThrownBy(() -> adminService.approveOwnerVerification("owner-1", wrongRef))
+                .isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> adminService.getVerificationDocument("owner-1", wrongRef))
+                .isInstanceOf(ConflictException.class);
+        verify(mongoTemplate, never()).findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(Owner.class));
+
         when(mongoTemplate.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(Owner.class)))
                 .thenReturn(null);
-        when(ownerRepository.findById("owner-1")).thenReturn(Optional.of(new Owner()));
-
-        assertThatThrownBy(() -> adminService.approveOwnerVerification("owner-1"))
+        assertThatThrownBy(() -> adminService.approveOwnerVerification("owner-1", refA))
                 .isInstanceOf(ConflictException.class);
-        assertThatThrownBy(() -> adminService.rejectOwnerVerification("owner-1", "Mismatch"))
+        assertThatThrownBy(() -> adminService.rejectOwnerVerification("owner-1", "Mismatch", refA))
                 .isInstanceOf(ConflictException.class);
         verify(ownerRepository, never()).save(any());
 
         when(ownerRepository.findById("missing")).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> adminService.approveOwnerVerification("missing"))
+        assertThatThrownBy(() -> adminService.approveOwnerVerification("missing", refA))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Owner not found.");
     }
@@ -532,10 +663,11 @@ class Batch1MediaAndKycSafetyTest {
         verify(ownerRepository, never()).save(any());
 
         AdminService noMongoAdminService = new AdminService(pgRepository, ownerRepository, cloudinaryService, null);
-        assertThatThrownBy(() -> noMongoAdminService.approveOwnerVerification("owner-1"))
+        String ref = "a".repeat(64);
+        assertThatThrownBy(() -> noMongoAdminService.approveOwnerVerification("owner-1", ref))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Owner verification persistence is unavailable.");
-        assertThatThrownBy(() -> noMongoAdminService.rejectOwnerVerification("owner-1", "Blurred"))
+        assertThatThrownBy(() -> noMongoAdminService.rejectOwnerVerification("owner-1", "Blurred", ref))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Owner verification persistence is unavailable.");
         verify(ownerRepository, never()).save(any());
@@ -783,5 +915,179 @@ class Batch1MediaAndKycSafetyTest {
 
         String appProps = Files.readString(Path.of("src/main/resources/application.properties"));
         assertThat(appProps).doesNotContain("mail.smtp.ssl.trust");
+    }
+
+    @Test
+    void cloudinaryUploadImageWithMetadataValidatesResponseAndRejectsBadMetadata() throws Exception {
+        Cloudinary cloudinary = new Cloudinary(Map.of("cloud_name", CLOUD_NAME, "api_key", "k", "api_secret", "s"));
+        Cloudinary spyCloudinary = org.mockito.Mockito.spy(cloudinary);
+        Uploader uploader = mock(Uploader.class);
+        doReturn(uploader).when(spyCloudinary).uploader();
+        CloudinaryService realService = new CloudinaryService(spyCloudinary);
+        MockMultipartFile file = new MockMultipartFile("image", "room.png", "image/png", validPng());
+
+        when(uploader.upload(any(byte[].class), anyMap())).thenReturn(Map.of(
+                "public_id", "studentpg/valid1",
+                "secure_url", "https://res.cloudinary.com/demo/image/upload/v1735000000/studentpg/valid1.png",
+                "format", "png",
+                "resource_type", "image"
+        ));
+        CloudinaryService.UploadedPgImage meta = realService.uploadImageWithMetadata(file);
+        assertThat(meta.publicId()).isEqualTo("studentpg/valid1");
+        assertThat(meta.format()).isEqualTo("png");
+        assertThat(meta.resourceType()).isEqualTo("image");
+
+        // Wrong cloud name
+        when(uploader.upload(any(byte[].class), anyMap())).thenReturn(Map.of(
+                "public_id", "studentpg/valid1",
+                "secure_url", "https://res.cloudinary.com/other/image/upload/v1/studentpg/valid1.png",
+                "format", "png",
+                "resource_type", "image"
+        ));
+        assertThatThrownBy(() -> realService.uploadImageWithMetadata(file)).isInstanceOf(IOException.class);
+
+        // Unsupported resource_type
+        when(uploader.upload(any(byte[].class), anyMap())).thenReturn(Map.of(
+                "public_id", "studentpg/valid1",
+                "secure_url", "https://res.cloudinary.com/demo/video/upload/v1/studentpg/valid1.mp4",
+                "format", "mp4",
+                "resource_type", "video"
+        ));
+        assertThatThrownBy(() -> realService.uploadImageWithMetadata(file)).isInstanceOf(IOException.class);
+
+        // Unsupported format
+        when(uploader.upload(any(byte[].class), anyMap())).thenReturn(Map.of(
+                "public_id", "studentpg/valid1",
+                "secure_url", "https://res.cloudinary.com/demo/image/upload/v1/studentpg/valid1.svg",
+                "format", "svg",
+                "resource_type", "image"
+        ));
+        assertThatThrownBy(() -> realService.uploadImageWithMetadata(file)).isInstanceOf(IOException.class);
+
+        // Missing format / reserved folder
+        when(uploader.upload(any(byte[].class), anyMap())).thenReturn(Map.of(
+                "public_id", "studentpg/issue-reports/bad",
+                "secure_url", "https://res.cloudinary.com/demo/image/upload/v1/studentpg/issue-reports/bad.png",
+                "resource_type", "image"
+        ));
+        assertThatThrownBy(() -> realService.uploadImageWithMetadata(file)).isInstanceOf(IOException.class);
+    }
+
+    @Test
+    void addPGEnforcesExactAuthoritativeMetadataAndRejectsTamperedOrLegacyRecords() {
+        authenticate("owner-a", "a@example.com");
+        when(cloudinaryService.getCloudName()).thenReturn(CLOUD_NAME);
+        PGImage valid1 = validImg("m1");
+        PGImage valid2 = validImg("m2");
+        PGImage valid3 = validImg("m3");
+        when(unassignedRepo.findByPublicId(valid2.getPublicId())).thenReturn(Optional.of(ownedRecord("m2", "owner-a")));
+        when(unassignedRepo.findByPublicId(valid3.getPublicId())).thenReturn(Optional.of(ownedRecord("m3", "owner-a")));
+
+        // Tampered version
+        when(unassignedRepo.findByPublicId(valid1.getPublicId())).thenReturn(Optional.of(ownedRecord("m1", "owner-a")));
+        PG badVersion = basePg(List.of(
+                new PGImage(valid1.getPublicId(), "https://res.cloudinary.com/demo/image/upload/v9999999/studentpg/m1.jpg"),
+                valid2, valid3));
+        assertThatThrownBy(() -> pgService.addPG(badVersion)).isInstanceOf(IllegalArgumentException.class);
+
+        // Tampered extension
+        PG badExt = basePg(List.of(
+                new PGImage(valid1.getPublicId(), "https://res.cloudinary.com/demo/image/upload/v1735000000/studentpg/m1.png"),
+                valid2, valid3));
+        assertThatThrownBy(() -> pgService.addPG(badExt)).isInstanceOf(IllegalArgumentException.class);
+
+        // Omitted extension
+        PG noExt = basePg(List.of(
+                new PGImage(valid1.getPublicId(), "https://res.cloudinary.com/demo/image/upload/v1735000000/studentpg/m1"),
+                valid2, valid3));
+        assertThatThrownBy(() -> pgService.addPG(noExt)).isInstanceOf(IllegalArgumentException.class);
+
+        // Legacy unassigned record lacking authoritative metadata -> fail closed, never delete record
+        when(unassignedRepo.findByPublicId(valid1.getPublicId()))
+                .thenReturn(Optional.of(new UnassignedImageUpload(valid1.getPublicId(), "owner-a", Instant.now())));
+        assertThatThrownBy(() -> pgService.addPG(basePg(List.of(valid1, valid2, valid3))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("missing verification metadata");
+
+        // Unsupported stored resourceType
+        when(unassignedRepo.findByPublicId(valid1.getPublicId()))
+                .thenReturn(Optional.of(new UnassignedImageUpload(valid1.getPublicId(), "owner-a", Instant.now(), valid1.getUrl(), "jpg", "video")));
+        assertThatThrownBy(() -> pgService.addPG(basePg(List.of(valid1, valid2, valid3))))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verify(unassignedRepo, never()).deleteByPublicIdAndOwnerId(anyString(), anyString());
+
+        // Valid attach constructs PGImage strictly from trusted server-side record
+        UnassignedImageUpload trustedRec1 = ownedRecord("m1", "owner-a");
+        when(unassignedRepo.findByPublicId(valid1.getPublicId())).thenReturn(Optional.of(trustedRec1));
+        when(unassignedRepo.deleteByPublicIdAndOwnerId(anyString(), eq("owner-a"))).thenReturn(1L);
+        PG submitted = basePg(List.of(new PGImage(valid1.getPublicId(), valid1.getUrl()), valid2, valid3));
+        PGImage clientObj = submitted.getImages().get(0);
+        pgService.addPG(submitted);
+        ArgumentCaptor<PG> savedPg = ArgumentCaptor.forClass(PG.class);
+        verify(pgRepository).save(savedPg.capture());
+        assertThat(savedPg.getValue().getImages().get(0)).isNotSameAs(clientObj);
+        assertThat(savedPg.getValue().getImages().get(0).getUrl()).isEqualTo(trustedRec1.getUrl());
+    }
+
+    @Test
+    void adminDeletePGSkipsCloudinaryCleanupWhenUnassignedRepoMissing() throws Exception {
+        AdminService noUploadRepoAdminService =
+                new AdminService(pgRepository, ownerRepository, cloudinaryService, mongoTemplate, null);
+        PG pg = basePg(List.of(validImg("adm-1"), validImg("adm-2"), validImg("adm-3")));
+        pg.setId("pg-no-repo");
+        when(pgRepository.findById("pg-no-repo")).thenReturn(Optional.of(pg));
+
+        String result = noUploadRepoAdminService.deletePG("pg-no-repo");
+
+        assertThat(result).isEqualTo("PG deleted successfully.");
+        verify(pgRepository).delete(pg);
+        verify(cloudinaryService, never()).deleteImage(anyString());
+        verify(pgRepository, never()).existsByImagesPublicId(anyString());
+    }
+
+    @Test
+    void addPGReturnsConflict409ForAlreadyAssignedImageAndPreserves400And403() {
+        authenticate("owner-a", "a@example.com");
+        when(cloudinaryService.getCloudName()).thenReturn(CLOUD_NAME);
+        com.studentpg.common.exception.GlobalExceptionHandler handler =
+                new com.studentpg.common.exception.GlobalExceptionHandler();
+
+        PGImage img1 = validImg("c1");
+        PGImage img2 = validImg("c2");
+        PGImage img3 = validImg("c3");
+
+        // Already assigned to another PG -> ConflictException (HTTP 409)
+        when(pgRepository.existsByImagesPublicId(img1.getPublicId())).thenReturn(true);
+        Throwable conflictEx = catchThrowable(() -> pgService.addPG(basePg(List.of(img1, img2, img3))));
+        assertThat(conflictEx)
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("Image is already assigned to another PG listing.");
+        assertThat(handler.handleConflict((ConflictException) conflictEx).getStatusCode().value()).isEqualTo(409);
+
+        // Missing ownership record -> AccessDeniedException (HTTP 403)
+        when(pgRepository.existsByImagesPublicId(img1.getPublicId())).thenReturn(false);
+        when(unassignedRepo.findByPublicId(img1.getPublicId())).thenReturn(Optional.empty());
+        Throwable deniedEx = catchThrowable(() -> pgService.addPG(basePg(List.of(img1, img2, img3))));
+        assertThat(deniedEx).isInstanceOf(AccessDeniedException.class);
+        assertThat(handler.handleAccessDenied((AccessDeniedException) deniedEx).getStatusCode().value()).isEqualTo(403);
+
+        // Invalid input URL -> IllegalArgumentException (HTTP 400)
+        Throwable badUrlEx = catchThrowable(() -> pgService.addPG(basePg(List.of(
+                new PGImage(img1.getPublicId(), "https://evil.example.com/spoof.jpg"), img2, img3))));
+        assertThat(badUrlEx).isInstanceOf(IllegalArgumentException.class);
+        assertThat(handler.handleIllegalArgumentException((IllegalArgumentException) badUrlEx).getStatusCode().value()).isEqualTo(400);
+
+        // Legacy missing authoritative metadata -> IllegalStateException (HTTP 400)
+        when(unassignedRepo.findByPublicId(img1.getPublicId()))
+                .thenReturn(Optional.of(new UnassignedImageUpload(img1.getPublicId(), "owner-a", Instant.now())));
+        Throwable legacyEx = catchThrowable(() -> pgService.addPG(basePg(List.of(img1, img2, img3))));
+        assertThat(legacyEx)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("missing verification metadata");
+        assertThat(handler.handleIllegalStateException((IllegalStateException) legacyEx).getStatusCode().value()).isEqualTo(400);
+
+        verify(unassignedRepo, never()).deleteByPublicIdAndOwnerId(anyString(), anyString());
+        verify(pgRepository, never()).save(any(PG.class));
     }
 }

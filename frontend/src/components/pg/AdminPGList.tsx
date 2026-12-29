@@ -119,6 +119,8 @@ export function AdminPGList({
   const [editorMode, setEditorMode] = useState<'create' | 'edit' | null>(null);
   const [editingPg, setEditingPg] = useState<PG | null>(null);
   const [form, setForm] = useState<EditFormState>(EMPTY_FORM);
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [editorConflict, setEditorConflict] = useState(false);
 
   useEffect(() => {
     setItems(initialItems);
@@ -144,6 +146,9 @@ export function AdminPGList({
         credentials: 'include',
       });
       if (!response.ok) {
+        if (response.status === 409) {
+          await onActionCompleted?.();
+        }
         throw new Error(await readErrorMessage(response, 'Failed to approve PG listing.'));
       }
       setSelectedPG(null);
@@ -180,6 +185,9 @@ export function AdminPGList({
         body: JSON.stringify({ reason: trimmedReason }),
       });
       if (!response.ok) {
+        if (response.status === 409) {
+          await onActionCompleted?.();
+        }
         throw new Error(await readErrorMessage(response, 'Failed to reject PG listing.'));
       }
       setRejectingId(null);
@@ -206,6 +214,9 @@ export function AdminPGList({
         body: JSON.stringify({ published: nextPublished }),
       });
       if (!response.ok) {
+        if (response.status === 409) {
+          await onActionCompleted?.();
+        }
         throw new Error(await readErrorMessage(response, 'Failed to update publish status.'));
       }
       notifySuccess(nextPublished ? 'Listing published.' : 'Listing unpublished from public site.');
@@ -233,6 +244,9 @@ export function AdminPGList({
         body: JSON.stringify({ featured: nextFeatured }),
       });
       if (!response.ok) {
+        if (response.status === 409) {
+          await onActionCompleted?.();
+        }
         throw new Error(await readErrorMessage(response, 'Failed to update featured status.'));
       }
       notifySuccess(nextFeatured ? 'Listing marked as Featured.' : 'Listing removed from Featured.');
@@ -256,6 +270,9 @@ export function AdminPGList({
         credentials: 'include',
       });
       if (!response.ok) {
+        if (response.status === 409) {
+          await onActionCompleted?.();
+        }
         throw new Error(await readErrorMessage(response, 'Failed to delete PG listing.'));
       }
       setSelectedPG(null);
@@ -273,6 +290,8 @@ export function AdminPGList({
     setForm(EMPTY_FORM);
     setEditorMode('create');
     setError(null);
+    setEditorError(null);
+    setEditorConflict(false);
   };
 
   const openEditModal = (pg: PG) => {
@@ -280,27 +299,56 @@ export function AdminPGList({
     setForm(formFromPG(pg));
     setEditorMode('edit');
     setError(null);
+    setEditorError(null);
+    setEditorConflict(false);
+  };
+
+  const reloadEditingListing = async () => {
+    if (!editingPg) return;
+    setActionState({ id: editingPg.id, type: 'save' });
+    try {
+      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.BY_ID(editingPg.id), {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (!response.ok) {
+        throw new Error(await readErrorMessage(response, 'Failed to reload the latest listing.'));
+      }
+      const latest = (await response.json()) as PG;
+      setEditingPg(latest);
+      setForm(formFromPG(latest));
+      setEditorError(null);
+      setEditorConflict(false);
+      await onActionCompleted?.();
+    } catch (err) {
+      setEditorError(err instanceof Error ? err.message : 'Failed to reload the latest listing.');
+    } finally {
+      setActionState({ id: null, type: null });
+    }
   };
 
   const handleSaveEditor = async (e: FormEvent) => {
     e.preventDefault();
     if (!form.pgName.trim() || !form.address.trim() || !form.landmark.trim() || Number(form.rent) <= 0) {
-      setError('PG Name, Address, Landmark, and a positive Monthly Rent are required.');
+      setEditorError('PG Name, Address, Landmark, and a positive Monthly Rent are required.');
       return;
     }
 
     setActionState({ id: editingPg?.id ?? 'new', type: 'save' });
     setError(null);
+    setEditorError(null);
+    setEditorConflict(false);
     try {
+      const isEdit = editorMode === 'edit' && editingPg;
       const payload = {
         ...form,
+        ...(isEdit && typeof editingPg.version === 'number' ? { version: editingPg.version } : {}),
         rent: Number(form.rent),
         securityDeposit: Number(form.securityDeposit || 0),
         images: editingPg?.images ?? [],
         isFeatured: editingPg?.isFeatured ?? false,
         published: editingPg?.published ?? true,
       };
-      const isEdit = editorMode === 'edit' && editingPg;
       const response = await fetch(
         isEdit ? BACKEND_ENDPOINTS.ADMIN.BY_ID(editingPg.id) : BACKEND_ENDPOINTS.ADMIN.PGS,
         {
@@ -311,14 +359,23 @@ export function AdminPGList({
         }
       );
       if (!response.ok) {
-        throw new Error(await readErrorMessage(response, 'Failed to save PG listing.'));
+        const message = await readErrorMessage(response, 'Failed to save PG listing.');
+        if (response.status === 409) {
+          setEditorConflict(true);
+          setEditorError(`${message} Please reload the latest listing before saving again.`);
+          await onActionCompleted?.();
+          return;
+        }
+        throw new Error(message);
       }
       setEditorMode(null);
       setEditingPg(null);
+      setEditorError(null);
+      setEditorConflict(false);
       notifySuccess(isEdit ? 'Listing updated successfully.' : 'Listing created successfully.');
       await onActionCompleted?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save PG listing.');
+      setEditorError(err instanceof Error ? err.message : 'Failed to save PG listing.');
     } finally {
       setActionState({ id: null, type: null });
     }
@@ -560,6 +617,22 @@ export function AdminPGList({
               </h3>
               <button type="button" onClick={() => setEditorMode(null)} className="text-slate-400 hover:text-slate-800 cursor-pointer">✕</button>
             </div>
+
+            {editorError && (
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
+                <p>{editorError}</p>
+                {editorConflict && editingPg && (
+                  <button
+                    type="button"
+                    disabled={actionState.type === 'save'}
+                    onClick={() => void reloadEditingListing()}
+                    className="mt-2 inline-flex items-center rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                  >
+                    Reload Latest Listing
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <input required placeholder="PG Name" value={form.pgName} onChange={(e) => setForm({ ...form, pgName: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold" />

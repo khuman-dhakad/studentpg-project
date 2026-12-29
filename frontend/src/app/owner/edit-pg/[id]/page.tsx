@@ -64,6 +64,7 @@ interface PGImage {
 
 interface PG {
   id: string;
+  version?: number | null;
 
   pgName?: string;
   description?: string;
@@ -170,6 +171,8 @@ export default function EditPgPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const [loadedVersion, setLoadedVersion] = useState<number | null>(null);
+  const [conflictError, setConflictError] = useState(false);
   const [message, setMessage] = useState('');
 
   /*
@@ -178,103 +181,110 @@ export default function EditPgPage() {
    * ============================================================
    */
 
+  const loadPG = async () => {
+    if (!id) return;
+    try {
+      setLoading(true);
+      setConflictError(false);
+
+      const response = await fetch(
+        BACKEND_ENDPOINTS.PGS.BY_ID(id),
+        { cache: 'no-store' }
+      );
+
+      if (!response.ok) {
+        let errorMessage =
+          'Failed to load PG details.';
+
+        try {
+          const errorData = await response.json();
+
+          errorMessage =
+            errorData.message || errorMessage;
+        } catch {
+          // Response may not contain JSON.
+        }
+
+        throw new Error(errorMessage);
+      }
+
+      const pg: PG = await response.json();
+      setLoadedVersion(typeof pg.version === 'number' ? pg.version : null);
+
+      const pricingMap = new Map<string, string>();
+      if (Array.isArray(pg.roomPricing)) {
+        pg.roomPricing.forEach((entry) => {
+          if (entry && entry.roomType && typeof entry.rent === 'number') {
+            pricingMap.set(entry.roomType, String(entry.rent));
+          }
+        });
+      }
+
+      setForm({
+        pgName: pg.pgName || '',
+        description: pg.description || '',
+        gender: pg.gender || 'MALE',
+        roomType: pg.roomType || 'SINGLE',
+        propertyType: pg.propertyType || 'PG',
+        category: pg.category || '',
+
+        foodAvailable: pg.foodAvailable ?? false,
+        wifiAvailable: pg.wifiAvailable ?? false,
+        parkingAvailable: pg.parkingAvailable ?? false,
+        laundryAvailable: pg.laundryAvailable ?? false,
+        acAvailable: pg.acAvailable ?? false,
+        powerBackup: pg.powerBackup ?? false,
+
+        address: pg.address || '',
+        city: pg.city || '',
+        state: pg.state || '',
+        pincode: pg.pincode || '',
+        landmark: pg.landmark || '',
+
+        rent:
+          pg.rent !== undefined &&
+          pg.rent !== null
+            ? String(pg.rent)
+            : '',
+        singleRent: pricingMap.get('SINGLE') || '',
+        doubleRent: pricingMap.get('DOUBLE') || '',
+        tripleRent: pricingMap.get('TRIPLE') || '',
+        fourSharingRent: pricingMap.get('FOUR_SHARING') || '',
+
+        securityDeposit:
+          pg.securityDeposit !== undefined &&
+          pg.securityDeposit !== null
+            ? String(pg.securityDeposit)
+            : '',
+
+        noticePeriod:
+          pg.noticePeriod || '1 Month',
+      });
+
+      setExistingImages(pg.images || []);
+      setNewFiles([]);
+      setNewPreviews([]);
+      setMessage('');
+    } catch (error) {
+      console.error(
+        'Failed to load PG:',
+        error
+      );
+
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : 'Failed to load PG details.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!id) return;
-
-    const loadPG = async () => {
-      try {
-        setLoading(true);
-
-        const response = await fetch(
-          BACKEND_ENDPOINTS.PGS.BY_ID(id)
-        );
-
-        if (!response.ok) {
-          let errorMessage =
-            'Failed to load PG details.';
-
-          try {
-            const errorData = await response.json();
-
-            errorMessage =
-              errorData.message || errorMessage;
-          } catch {
-            // Response may not contain JSON.
-          }
-
-          throw new Error(errorMessage);
-        }
-
-        const pg: PG = await response.json();
-
-        const pricingMap = new Map<string, string>();
-        if (Array.isArray(pg.roomPricing)) {
-          pg.roomPricing.forEach((entry) => {
-            if (entry && entry.roomType && typeof entry.rent === 'number') {
-              pricingMap.set(entry.roomType, String(entry.rent));
-            }
-          });
-        }
-
-        setForm({
-          pgName: pg.pgName || '',
-          description: pg.description || '',
-          gender: pg.gender || 'MALE',
-          roomType: pg.roomType || 'SINGLE',
-          propertyType: pg.propertyType || 'PG',
-          category: pg.category || '',
-
-          foodAvailable: pg.foodAvailable ?? false,
-          wifiAvailable: pg.wifiAvailable ?? false,
-          parkingAvailable: pg.parkingAvailable ?? false,
-          laundryAvailable: pg.laundryAvailable ?? false,
-          acAvailable: pg.acAvailable ?? false,
-          powerBackup: pg.powerBackup ?? false,
-
-          address: pg.address || '',
-          city: pg.city || '',
-          state: pg.state || '',
-          pincode: pg.pincode || '',
-          landmark: pg.landmark || '',
-
-          rent:
-            pg.rent !== undefined &&
-            pg.rent !== null
-              ? String(pg.rent)
-              : '',
-          singleRent: pricingMap.get('SINGLE') || '',
-          doubleRent: pricingMap.get('DOUBLE') || '',
-          tripleRent: pricingMap.get('TRIPLE') || '',
-          fourSharingRent: pricingMap.get('FOUR_SHARING') || '',
-
-          securityDeposit:
-            pg.securityDeposit !== undefined &&
-            pg.securityDeposit !== null
-              ? String(pg.securityDeposit)
-              : '',
-
-          noticePeriod:
-            pg.noticePeriod || '1 Month',
-        });
-
-        setExistingImages(pg.images || []);
-      } catch (error) {
-        console.error(
-          'Failed to load PG:',
-          error
-        );
-
-        setMessage(
-          error instanceof Error
-            ? error.message
-            : 'Failed to load PG details.'
-        );
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadPG();
+    void loadPG();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   /*
@@ -421,6 +431,9 @@ export default function EditPgPage() {
     event: FormEvent
   ) => {
     event.preventDefault();
+    if (currentStep !== 6) {
+      return;
+    }
 
     setSaving(true);
     setMessage('');
@@ -504,6 +517,7 @@ export default function EditPgPage() {
         : Number(form.rent);
 
       const payload = {
+        ...(typeof loadedVersion === 'number' ? { version: loadedVersion } : {}),
         pgName: form.pgName,
         description: form.description,
         gender: form.gender,
@@ -573,8 +587,26 @@ export default function EditPgPage() {
           // Backend response was not JSON.
         }
 
+        if (response.status === 409) {
+          setConflictError(true);
+          if (uploadedImages.length > 0) {
+            await Promise.allSettled(
+              uploadedImages.map((img) =>
+                fetch(`/api/owner/pgs/images/unassigned?publicId=${encodeURIComponent(img.publicId)}`, {
+                  method: 'DELETE',
+                  credentials: 'include',
+                })
+              )
+            );
+          }
+          setMessage(`${errorMessage} Please reload the latest listing before saving again.`);
+          return;
+        }
+
         throw new Error(errorMessage);
       }
+
+      setConflictError(false);
 
       setMessage(
         'PG updated successfully! Redirecting...'
@@ -739,7 +771,16 @@ export default function EditPgPage() {
                     : 'border-rose-100 bg-rose-50 text-rose-700'
                 }`}
               >
-                {message}
+                <p>{message}</p>
+                {conflictError && (
+                  <button
+                    type="button"
+                    onClick={() => void loadPG()}
+                    className="mt-3 inline-flex items-center rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50"
+                  >
+                    Reload Latest Listing
+                  </button>
+                )}
               </div>
             )}
 
@@ -1418,6 +1459,7 @@ export default function EditPgPage() {
 
                 {currentStep < 6 ? (
                   <button
+                    key="edit-wizard-continue"
                     type="button"
                     onClick={nextStep}
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-xs font-black text-white hover:bg-emerald-700 cursor-pointer shadow-xs"
@@ -1427,6 +1469,7 @@ export default function EditPgPage() {
                   </button>
                 ) : (
                   <button
+                    key="edit-wizard-save"
                     type="submit"
                     disabled={saving}
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-8 py-3 text-xs font-black text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer shadow-sm"

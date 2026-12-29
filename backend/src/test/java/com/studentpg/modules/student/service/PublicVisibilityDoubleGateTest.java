@@ -157,8 +157,8 @@ class PublicVisibilityDoubleGateTest {
 
     @Test
     void adminKycApproveAndRejectEvictAllPublicCaches() throws NoSuchMethodException {
-        Method approve = AdminService.class.getMethod("approveOwnerVerification", String.class);
-        Method reject = AdminService.class.getMethod("rejectOwnerVerification", String.class, String.class);
+        Method approve = AdminService.class.getMethod("approveOwnerVerification", String.class, String.class);
+        Method reject = AdminService.class.getMethod("rejectOwnerVerification", String.class, String.class, String.class);
 
         CacheEvict approveEvict = approve.getAnnotation(CacheEvict.class);
         CacheEvict rejectEvict = reject.getAnnotation(CacheEvict.class);

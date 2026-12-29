@@ -14,6 +14,7 @@ type VerificationRecord = {
   documentType: string;
   documentNumber?: string;
   documentUrl?: string;
+  documentRef?: string;
   verificationStatus: string;
   submittedAt?: string;
   rejectionReason?: string;
@@ -61,21 +62,44 @@ export function OwnerVerificationQueue() {
     }
   };
 
-  const review = async (id: string, action: 'approve' | 'reject') => {
+  const review = async (item: VerificationRecord, action: 'approve' | 'reject') => {
+    if (!item.documentRef) {
+      await load(selectedStatus ?? 'PENDING', true);
+      setError('Document reference is missing. The queue has been refreshed; please review the latest document.');
+      return;
+    }
     let reason: string | undefined;
     if (action === 'reject') {
       reason = window.prompt('Reason for rejection')?.trim();
       if (!reason) return;
     }
-    setBusyId(id);
+    setBusyId(item.ownerId);
     setError(null);
     try {
-      const response = await fetch(`${BACKEND_API_URL}${action === 'approve' ? BACKEND_ENDPOINTS.ADMIN.APPROVE_OWNER_VERIFICATION(id) : BACKEND_ENDPOINTS.ADMIN.REJECT_OWNER_VERIFICATION(id)}`, {
+      const payload = action === 'reject'
+        ? { reason, expectedDocumentRef: item.documentRef }
+        : { expectedDocumentRef: item.documentRef };
+      const response = await fetch(`${BACKEND_API_URL}${action === 'approve' ? BACKEND_ENDPOINTS.ADMIN.APPROVE_OWNER_VERIFICATION(item.ownerId) : BACKEND_ENDPOINTS.ADMIN.REJECT_OWNER_VERIFICATION(item.ownerId)}`, {
         method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: action === 'reject' ? JSON.stringify({ reason }) : undefined,
+        body: JSON.stringify(payload),
       });
-      if (!response.ok) throw new Error(await response.text() || 'Review action failed.');
-      setItems((current) => current.filter((item) => item.ownerId !== id));
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        let message = text || 'Review action failed.';
+        try {
+          const parsed = JSON.parse(text) as { message?: string };
+          if (parsed?.message) message = parsed.message;
+        } catch {
+          // Keep plain-text error response.
+        }
+        if (response.status === 409) {
+          await load(selectedStatus ?? 'PENDING', true);
+          setError(`${message} Please review the current document before taking action.`);
+          return;
+        }
+        throw new Error(message);
+      }
+      setItems((current) => current.filter((currentItem) => currentItem.ownerId !== item.ownerId));
       setCounts((current) => ({
         ...current,
         pending: Math.max(0, current.pending - 1),
@@ -90,8 +114,14 @@ export function OwnerVerificationQueue() {
     }
   };
 
-  const openDocument = async (id: string) => {
-    const response = await fetch(`${BACKEND_API_URL}${BACKEND_ENDPOINTS.ADMIN.OWNER_VERIFICATION_DOCUMENT(id)}`, { credentials: 'include' });
+  const openDocument = async (id: string, documentRef?: string) => {
+    const query = documentRef ? `?documentRef=${encodeURIComponent(documentRef)}` : '';
+    const response = await fetch(`${BACKEND_API_URL}${BACKEND_ENDPOINTS.ADMIN.OWNER_VERIFICATION_DOCUMENT(id)}${query}`, { credentials: 'include' });
+    if (response.status === 409) {
+      await load(selectedStatus ?? 'PENDING', true);
+      setError('This verification document has changed. The queue has been refreshed; please review the current document.');
+      return;
+    }
     if (!response.ok) { setError('Unable to open the private document.'); return; }
     const url = URL.createObjectURL(await response.blob());
     window.open(url, '_blank', 'noopener,noreferrer');
@@ -166,7 +196,7 @@ export function OwnerVerificationQueue() {
                   <div className="flex shrink-0 flex-wrap gap-2 lg:max-w-xs lg:justify-end">
                     <button
                       type="button"
-                      onClick={() => void openDocument(item.ownerId)}
+                      onClick={() => void openDocument(item.ownerId, item.documentRef)}
                       className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-800 shadow-xs transition hover:bg-slate-50 cursor-pointer"
                     >
                       <Download className="h-3.5 w-3.5 text-slate-500" />
@@ -177,7 +207,7 @@ export function OwnerVerificationQueue() {
                         <button
                           disabled={busyId === item.ownerId}
                           type="button"
-                          onClick={() => void review(item.ownerId, 'reject')}
+                          onClick={() => void review(item, 'reject')}
                           className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
                         >
                           <X className="h-3.5 w-3.5" />
@@ -186,7 +216,7 @@ export function OwnerVerificationQueue() {
                         <button
                           disabled={busyId === item.ownerId}
                           type="button"
-                          onClick={() => void review(item.ownerId, 'approve')}
+                          onClick={() => void review(item, 'approve')}
                           className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                         >
                           <Check className="h-3.5 w-3.5" />

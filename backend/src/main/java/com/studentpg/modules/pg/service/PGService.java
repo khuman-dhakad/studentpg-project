@@ -134,8 +134,9 @@ public class PGService {
          */
 
         pg.setOwnerId(owner.getId());
-        // Creation must never reuse a client-supplied Mongo document id.
+        // Creation must never reuse a client-supplied Mongo document id or version.
         pg.setId(null);
+        pg.setVersion(null);
 
         normalizeAndValidateLocation(pg);
         normalizeAndValidatePropertyAndPricing(pg);
@@ -148,8 +149,11 @@ public class PGService {
             throw new IllegalArgumentException("At least 3 images are required.");
         }
 
-        java.util.List<com.studentpg.modules.pg.entity.UnassignedImageUpload> claimedUploads =
+        ClaimedImagesResult claimedResult =
                 validateAndClaimPgImages(owner, pg.getImages(), java.util.List.of());
+        java.util.List<com.studentpg.modules.pg.entity.UnassignedImageUpload> claimedUploads =
+                claimedResult.claimedRecords();
+        pg.setImages(claimedResult.trustedImages());
 
         try {
             applyWriteOnlyOnboardingFields(owner, pg);
@@ -321,8 +325,19 @@ if (!owner.isActive()) {
             throw new IllegalArgumentException("At least 3 images are required.");
         }
 
-        java.util.List<com.studentpg.modules.pg.entity.UnassignedImageUpload> claimedUploads =
+        if (!Objects.equals(updatedPG.getVersion(), existingPG.getVersion())) {
+            if (updatedPG.getVersion() == null) {
+                throw new com.studentpg.common.exception.ConflictException(
+                        "Listing version is required. Please refresh the listing and try again.");
+            }
+            throw new com.studentpg.common.exception.ConflictException(
+                    "This listing was updated by another request. Please refresh and try again.");
+        }
+
+        ClaimedImagesResult claimedResult =
                 validateAndClaimPgImages(owner, updatedPG.getImages(), existingPG.getImages());
+        java.util.List<com.studentpg.modules.pg.entity.UnassignedImageUpload> claimedUploads =
+                claimedResult.claimedRecords();
 
         try {
             /*
@@ -420,7 +435,7 @@ if (!owner.isActive()) {
             );
 
             existingPG.setImages(
-                    updatedPG.getImages()
+                    claimedResult.trustedImages()
             );
 
             if (changed) {
@@ -851,16 +866,15 @@ if (!owner.isActive()) {
             throw new SecurityException("Access denied.");
         }
 
-        pgRepository.deleteByIdAndOwnerId(
-                id,
-                owner.getId()
-        );
+        // Optimistic-lock guarded delete prevents races with concurrent edits, image changes, or moderation.
+        pgRepository.delete(existingPG);
 
-        if (cloudinaryService != null && existingPG.getImages() != null) {
+        if (cloudinaryService != null && unassignedImageUploadRepository != null && existingPG.getImages() != null) {
             for (PGImage img : existingPG.getImages()) {
                 if (img != null && isSafePgAssetPublicId(img.getPublicId())) {
                     try {
-                        if (!pgRepository.existsByImagesPublicId(img.getPublicId())) {
+                        if (!pgRepository.existsByImagesPublicId(img.getPublicId())
+                                && unassignedImageUploadRepository.findByPublicId(img.getPublicId()).isEmpty()) {
                             cloudinaryService.deleteImage(img.getPublicId());
                         }
                     } catch (Exception ex) {
@@ -896,21 +910,29 @@ if (!owner.isActive()) {
         if (unassignedImageUploadRepository == null) {
             throw new org.springframework.security.access.AccessDeniedException("Image ownership tracking is unavailable.");
         }
-        PGImage uploaded = cloudinaryService.uploadImage(image);
-        if (uploaded != null && uploaded.getPublicId() != null) {
-            try {
-                unassignedImageUploadRepository.save(new com.studentpg.modules.pg.entity.UnassignedImageUpload(
-                        uploaded.getPublicId(), owner.getId(), Instant.now()));
-            } catch (RuntimeException ex) {
-                if (isDefinitelyNotCommittedUnassignedSave(ex)) {
-                    safeCleanupUploadedPgImage(uploaded.getPublicId());
-                } else {
-                    org.slf4j.LoggerFactory.getLogger(PGService.class)
-                            .warn("Unassigned upload persistence outcome is ambiguous; preserving Cloudinary asset for reconciliation ({})",
-                                    ex.getClass().getSimpleName());
-                }
-                throw ex;
+        CloudinaryService.UploadedPgImage uploadedMeta = cloudinaryService.uploadImageWithMetadata(image);
+        String cloudName = cloudinaryService != null ? cloudinaryService.getCloudName() : null;
+        if (!isValidUploadedPgImageMetadata(uploadedMeta, cloudName)) {
+            throw new IllegalStateException("Uploaded image metadata is invalid.");
+        }
+        PGImage uploaded = new PGImage(uploadedMeta.publicId(), uploadedMeta.url());
+        try {
+            unassignedImageUploadRepository.save(new com.studentpg.modules.pg.entity.UnassignedImageUpload(
+                    uploadedMeta.publicId(),
+                    owner.getId(),
+                    Instant.now(),
+                    uploadedMeta.url(),
+                    uploadedMeta.format(),
+                    uploadedMeta.resourceType()));
+        } catch (RuntimeException ex) {
+            if (isDefinitelyNotCommittedUnassignedSave(ex)) {
+                safeCleanupUploadedPgImage(uploadedMeta.publicId());
+            } else {
+                org.slf4j.LoggerFactory.getLogger(PGService.class)
+                        .warn("Unassigned upload persistence outcome is ambiguous; preserving Cloudinary asset for reconciliation ({})",
+                                ex.getClass().getSimpleName());
             }
+            throw ex;
         }
         return uploaded;
     }
@@ -988,7 +1010,30 @@ if (!owner.isActive()) {
         return !RESERVED_PG_ROOT_SEGMENTS.contains(segmentLower);
     }
 
+    private static final java.util.Set<String> SUPPORTED_PG_IMAGE_FORMATS =
+            java.util.Set.of("jpg", "jpeg", "png", "webp", "gif");
+
+    private record ClaimedImagesResult(
+            java.util.List<com.studentpg.modules.pg.entity.UnassignedImageUpload> claimedRecords,
+            java.util.List<PGImage> trustedImages
+    ) {}
+
     public static boolean isValidPgImageUrl(String publicId, String url, String cloudName) {
+        return isValidPgImageUrlInternal(publicId, url, null, cloudName);
+    }
+
+    public static boolean isValidPgImageUrlForFormat(String publicId, String url, String format, String cloudName) {
+        if (format == null || format.isBlank()) {
+            return false;
+        }
+        String normalizedFormat = format.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!SUPPORTED_PG_IMAGE_FORMATS.contains(normalizedFormat)) {
+            return false;
+        }
+        return isValidPgImageUrlInternal(publicId, url, normalizedFormat, cloudName);
+    }
+
+    private static boolean isValidPgImageUrlInternal(String publicId, String url, String exactFormat, String cloudName) {
         if (!isSafePgAssetPublicId(publicId) || url == null || url.isBlank()
                 || cloudName == null || cloudName.isBlank()) {
             return false;
@@ -1011,17 +1056,30 @@ if (!owner.isActive()) {
                 remainder = remainder.substring(slashIdx + 1);
             }
         }
-        if (remainder.equals(publicId)) {
+        if (exactFormat == null && remainder.equals(publicId)) {
             return true;
         }
         if (remainder.startsWith(publicId + ".")) {
             String ext = remainder.substring(publicId.length() + 1).toLowerCase(java.util.Locale.ROOT);
-            return java.util.Set.of("jpg", "jpeg", "png", "webp", "gif").contains(ext);
+            return exactFormat != null
+                    ? exactFormat.equals(ext)
+                    : SUPPORTED_PG_IMAGE_FORMATS.contains(ext);
         }
         return false;
     }
 
-    private java.util.List<com.studentpg.modules.pg.entity.UnassignedImageUpload> validateAndClaimPgImages(
+    public static boolean isValidUploadedPgImageMetadata(CloudinaryService.UploadedPgImage metadata, String cloudName) {
+        if (metadata == null) {
+            return false;
+        }
+        if (!"image".equals(metadata.resourceType())) {
+            return false;
+        }
+        return isSafePgAssetPublicId(metadata.publicId())
+                && isValidPgImageUrlForFormat(metadata.publicId(), metadata.url(), metadata.format(), cloudName);
+    }
+
+    private ClaimedImagesResult validateAndClaimPgImages(
             Owner owner,
             java.util.List<PGImage> submittedImages,
             java.util.List<PGImage> existingImages
@@ -1065,8 +1123,9 @@ if (!owner.isActive()) {
             toClaim.add(img);
         }
 
-        // Pass 2: atomically claim all newly attached uploads for the authenticated owner.
+        // Pass 2: validate authoritative upload metadata and atomically claim all newly attached uploads.
         java.util.List<com.studentpg.modules.pg.entity.UnassignedImageUpload> claimed = new java.util.ArrayList<>();
+        java.util.Map<String, PGImage> trustedByPublicId = new java.util.HashMap<>();
         try {
             for (PGImage img : toClaim) {
                 String publicId = img.getPublicId();
@@ -1074,7 +1133,7 @@ if (!owner.isActive()) {
                     throw new org.springframework.security.access.AccessDeniedException("You do not have permission to attach this image.");
                 }
                 if (pgRepository.existsByImagesPublicId(publicId)) {
-                    throw new IllegalStateException("Image is already assigned to another PG listing.");
+                    throw new com.studentpg.common.exception.ConflictException("Image is already assigned to another PG listing.");
                 }
 
                 com.studentpg.modules.pg.entity.UnassignedImageUpload record;
@@ -1083,18 +1142,50 @@ if (!owner.isActive()) {
                     if (record == null || !owner.getId().equals(record.getOwnerId())) {
                         throw new org.springframework.security.access.AccessDeniedException("You do not have permission to attach this image.");
                     }
+                    // Legacy unassigned records without authoritative metadata fail closed; never trust client URL.
+                    if (record.getUrl() == null || record.getUrl().isBlank()
+                            || record.getFormat() == null || record.getFormat().isBlank()
+                            || record.getResourceType() == null || record.getResourceType().isBlank()) {
+                        throw new IllegalStateException(
+                                "This uploaded image is missing verification metadata. Please remove it and upload the image again.");
+                    }
+                    String storedResourceType = record.getResourceType().trim().toLowerCase(java.util.Locale.ROOT);
+                    String storedFormat = record.getFormat().trim().toLowerCase(java.util.Locale.ROOT);
+                    if (!"image".equals(storedResourceType)
+                            || !isSafePgAssetPublicId(record.getPublicId())
+                            || !isValidPgImageUrlForFormat(record.getPublicId(), record.getUrl(), storedFormat, cloudName)) {
+                        throw new IllegalArgumentException("Uploaded image metadata is invalid or unsupported.");
+                    }
+                    if (!Objects.equals(record.getPublicId(), img.getPublicId())
+                            || !Objects.equals(record.getUrl(), img.getUrl())) {
+                        throw new IllegalArgumentException("Submitted image URL does not match the uploaded image.");
+                    }
+
                     long deleted = unassignedImageUploadRepository.deleteByPublicIdAndOwnerId(publicId, owner.getId());
                     if (deleted != 1) {
                         throw new org.springframework.security.access.AccessDeniedException("You do not have permission to attach this image.");
                     }
-                } catch (org.springframework.security.access.AccessDeniedException ex) {
+                } catch (org.springframework.security.access.AccessDeniedException
+                        | IllegalArgumentException
+                        | IllegalStateException ex) {
                     throw ex;
                 } catch (RuntimeException ex) {
                     throw new org.springframework.security.access.AccessDeniedException("Unable to verify image ownership.");
                 }
                 claimed.add(record);
+                trustedByPublicId.put(record.getPublicId(), new PGImage(record.getPublicId(), record.getUrl()));
             }
-            return claimed;
+
+            java.util.List<PGImage> trustedImages = new java.util.ArrayList<>(submittedImages.size());
+            for (PGImage img : submittedImages) {
+                PGImage existing = existingByPublicId.get(img.getPublicId());
+                if (existing != null) {
+                    trustedImages.add(new PGImage(existing.getPublicId(), existing.getUrl()));
+                } else {
+                    trustedImages.add(trustedByPublicId.get(img.getPublicId()));
+                }
+            }
+            return new ClaimedImagesResult(claimed, trustedImages);
         } catch (RuntimeException ex) {
             restoreClaimedUploadsIfUnreferenced(claimed);
             throw ex;
@@ -1104,7 +1195,8 @@ if (!owner.isActive()) {
     private boolean isDefinitelyRejectedPgSave(RuntimeException ex) {
         return ex instanceof IllegalArgumentException
                 || ex instanceof jakarta.validation.ConstraintViolationException
-                || ex instanceof org.springframework.dao.DuplicateKeyException;
+                || ex instanceof org.springframework.dao.DuplicateKeyException
+                || ex instanceof org.springframework.dao.OptimisticLockingFailureException;
     }
 
     private boolean isDefinitelyNotCommittedUnassignedSave(RuntimeException ex) {
@@ -1190,10 +1282,14 @@ if (!owner.isActive()) {
         }
 
         java.util.List<PGImage> newlyUploaded = new java.util.ArrayList<>();
+        String cloudName = cloudinaryService != null ? cloudinaryService.getCloudName() : null;
         try {
             for (MultipartFile image : images) {
-                PGImage uploadedImage = cloudinaryService.uploadImage(image);
-                newlyUploaded.add(uploadedImage);
+                CloudinaryService.UploadedPgImage meta = cloudinaryService.uploadImageWithMetadata(image);
+                if (!isValidUploadedPgImageMetadata(meta, cloudName)) {
+                    throw new IllegalStateException("Uploaded image metadata is invalid.");
+                }
+                newlyUploaded.add(new PGImage(meta.publicId(), meta.url()));
             }
             java.util.List<PGImage> combined = new java.util.ArrayList<>(pg.getImages());
             combined.addAll(newlyUploaded);
@@ -1271,9 +1367,10 @@ if (!owner.isActive()) {
         pg.setImages(remaining);
         pgRepository.save(pg);
 
-        if (isSafePgAssetPublicId(imageToDelete.getPublicId())) {
+        if (cloudinaryService != null && unassignedImageUploadRepository != null && isSafePgAssetPublicId(imageToDelete.getPublicId())) {
             try {
-                if (!pgRepository.existsByImagesPublicId(imageToDelete.getPublicId())) {
+                if (!pgRepository.existsByImagesPublicId(imageToDelete.getPublicId())
+                        && unassignedImageUploadRepository.findByPublicId(imageToDelete.getPublicId()).isEmpty()) {
                     cloudinaryService.deleteImage(imageToDelete.getPublicId());
                 }
             } catch (Exception ex) {
@@ -1372,7 +1469,12 @@ if (!owner.isActive()) {
             throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.");
         }
 
-        PGImage uploadedImage = cloudinaryService.uploadImage(newImage);
+        String cloudName = cloudinaryService != null ? cloudinaryService.getCloudName() : null;
+        CloudinaryService.UploadedPgImage uploadedMeta = cloudinaryService.uploadImageWithMetadata(newImage);
+        if (!isValidUploadedPgImageMetadata(uploadedMeta, cloudName)) {
+            throw new IllegalStateException("Uploaded image metadata is invalid.");
+        }
+        PGImage uploadedImage = new PGImage(uploadedMeta.publicId(), uploadedMeta.url());
         try {
             java.util.List<PGImage> updated = new java.util.ArrayList<>(pg.getImages());
             int imageIndex = updated.indexOf(existingImage);
@@ -1398,10 +1500,11 @@ if (!owner.isActive()) {
             throw ex;
         }
 
-        // Delete old image ONLY after DB save and only if no other listing references it.
-        if (isSafePgAssetPublicId(existingImage.getPublicId())) {
+        // Delete old image ONLY after DB save and only if no other listing or upload record references it.
+        if (cloudinaryService != null && unassignedImageUploadRepository != null && isSafePgAssetPublicId(existingImage.getPublicId())) {
             try {
-                if (!pgRepository.existsByImagesPublicId(existingImage.getPublicId())) {
+                if (!pgRepository.existsByImagesPublicId(existingImage.getPublicId())
+                        && unassignedImageUploadRepository.findByPublicId(existingImage.getPublicId()).isEmpty()) {
                     cloudinaryService.deleteImage(existingImage.getPublicId());
                 }
             } catch (Exception ex) {

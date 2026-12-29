@@ -10,6 +10,7 @@ import com.studentpg.modules.pg.entity.ApprovalStatus;
 import com.studentpg.modules.pg.entity.PG;
 import com.studentpg.modules.pg.entity.PGImage;
 import com.studentpg.modules.pg.repository.PGRepository;
+import com.studentpg.modules.pg.repository.UnassignedImageUploadRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -40,11 +41,14 @@ class AdminModerationAndCrudTest {
     @Mock
     private CloudinaryService cloudinaryService;
 
+    @Mock
+    private UnassignedImageUploadRepository unassignedImageUploadRepository;
+
     private AdminService adminService;
 
     @BeforeEach
     void setUp() {
-        adminService = new AdminService(pgRepository, ownerRepository, cloudinaryService, null);
+        adminService = new AdminService(pgRepository, ownerRepository, cloudinaryService, null, unassignedImageUploadRepository);
         TestingAuthenticationToken auth = new TestingAuthenticationToken("admin@studentpg.in", "pw", "ROLE_ADMIN");
         auth.setAuthenticated(true);
         SecurityContextHolder.getContext().setAuthentication(auth);

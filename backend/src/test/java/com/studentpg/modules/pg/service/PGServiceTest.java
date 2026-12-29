@@ -78,8 +78,9 @@ class PGServiceTest {
     private void stubOwnedUploads(String ownerId, String... publicIds) {
         when(cloudinaryService.getCloudName()).thenReturn("demo");
         for (String publicId : publicIds) {
+            String url = "https://res.cloudinary.com/demo/image/upload/v1/" + publicId + ".jpg";
             when(unassignedImageUploadRepository.findByPublicId(publicId))
-                    .thenReturn(Optional.of(new UnassignedImageUpload(publicId, ownerId, java.time.Instant.now())));
+                    .thenReturn(Optional.of(new UnassignedImageUpload(publicId, ownerId, java.time.Instant.now(), url, "jpg", "image")));
             when(unassignedImageUploadRepository.deleteByPublicIdAndOwnerId(publicId, ownerId)).thenReturn(1L);
         }
     }

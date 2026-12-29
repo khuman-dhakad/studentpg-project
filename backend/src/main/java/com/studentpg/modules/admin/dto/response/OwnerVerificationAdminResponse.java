@@ -12,6 +12,7 @@ public record OwnerVerificationAdminResponse(
         String documentType,
         String documentNumber,
         String documentUrl,
+        String documentRef,
         VerificationStatus verificationStatus,
         Instant submittedAt,
         Instant reviewedAt,

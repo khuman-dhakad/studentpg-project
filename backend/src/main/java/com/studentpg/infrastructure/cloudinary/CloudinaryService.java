@@ -32,6 +32,10 @@ public class CloudinaryService {
             Set.of("application/pdf", "image/jpeg", "image/png");
     private static final Set<String> SUPPORTED_VERIFICATION_RESOURCE_TYPES =
             Set.of("image", "raw");
+    private static final Set<String> SUPPORTED_PG_IMAGE_FORMATS =
+            Set.of("jpg", "jpeg", "png", "webp", "gif");
+
+    public record UploadedPgImage(String publicId, String url, String format, String resourceType) {}
 
     private final Cloudinary cloudinary;
     private final RestTemplate restTemplate;
@@ -62,15 +66,39 @@ public class CloudinaryService {
     }
 
     public PGImage uploadImage(MultipartFile image) throws IOException {
+        UploadedPgImage uploaded = uploadImageWithMetadata(image);
+        return new PGImage(uploaded.publicId(), uploaded.url());
+    }
+
+    public UploadedPgImage uploadImageWithMetadata(MultipartFile image) throws IOException {
         Map<?, ?> uploadResult = cloudinary.uploader().upload(
                 image.getBytes(), ObjectUtils.asMap(
                         "folder", "studentpg",
                         "resource_type", "image"
                 ));
+        if (uploadResult == null) {
+            throw new IOException("Unexpected empty image storage response.");
+        }
 
-        String publicId = uploadResult.get("public_id").toString();
-        String url = uploadResult.get("secure_url").toString();
-        return new PGImage(publicId, url);
+        Object rawPublicId = uploadResult.get("public_id");
+        Object rawUrl = uploadResult.get("secure_url");
+        Object rawFormat = uploadResult.get("format");
+        Object rawResourceType = uploadResult.get("resource_type");
+
+        String publicId = rawPublicId != null ? rawPublicId.toString() : null;
+        String url = rawUrl != null ? rawUrl.toString() : null;
+        String format = rawFormat != null ? rawFormat.toString().trim().toLowerCase(Locale.ROOT) : null;
+        String resourceType = rawResourceType != null ? rawResourceType.toString().trim().toLowerCase(Locale.ROOT) : null;
+        String cloudName = getCloudName();
+
+        if (!"image".equals(resourceType)
+                || format == null || !SUPPORTED_PG_IMAGE_FORMATS.contains(format)
+                || !com.studentpg.modules.pg.service.PGService.isSafePgAssetPublicId(publicId)
+                || !com.studentpg.modules.pg.service.PGService.isValidPgImageUrlForFormat(publicId, url, format, cloudName)) {
+            throw new IOException("Unexpected image storage response.");
+        }
+
+        return new UploadedPgImage(publicId, url, format, resourceType);
     }
 
     public PGImage uploadIssueImage(MultipartFile image) throws IOException {

@@ -413,7 +413,7 @@ public class OwnerService {
                 String safeFilename = document.getOriginalFilename() == null
                         ? "verification-document"
                         : document.getOriginalFilename().replaceAll("[^A-Za-z0-9._-]", "_");
-                Instant submittedAt = Instant.now();
+                Instant submittedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
 
                 // 2. Persist atomically (guards against concurrent KYC replacement requests).
                 try {

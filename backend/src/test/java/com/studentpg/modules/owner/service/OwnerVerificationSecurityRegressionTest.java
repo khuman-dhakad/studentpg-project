@@ -386,6 +386,8 @@ class OwnerVerificationSecurityRegressionTest {
             // Public URL must be replaced with server-authorized admin path
             assertThat(resp.documentUrl()).isEqualTo("/api/admin/owner-verifications/owner-abc/document");
             assertThat(resp.documentUrl()).doesNotContain("cloudinary.com");
+            assertThat(resp.documentRef()).matches("^[0-9a-f]{64}$");
+            assertThat(resp.documentRef()).doesNotContain("ABCDE1234F").doesNotContain("cloudinary");
         }
     }
 
@@ -402,16 +404,27 @@ class OwnerVerificationSecurityRegressionTest {
 
             authenticateOwner("alice@example.com", "OWNER");
             when(ownerRepository.findByEmailIgnoreCase("alice@example.com")).thenReturn(Optional.of(owner));
-            when(cloudinaryService.uploadImage(any())).thenReturn(new PGImage("studentpg/img-alice-1", "https://cdn.com/1"));
+            when(cloudinaryService.getCloudName()).thenReturn("demo");
+            when(cloudinaryService.uploadImageWithMetadata(any())).thenReturn(
+                    new CloudinaryService.UploadedPgImage(
+                            "studentpg/img-alice-1",
+                            "https://res.cloudinary.com/demo/image/upload/v1/studentpg/img-alice-1.png",
+                            "png",
+                            "image"
+                    ));
 
             MockMultipartFile file = new MockMultipartFile("image", "photo.png", "image/png", createValidImage(10, 10, "png"));
 
             PGImage result = pgService.uploadSingleImage(file);
 
             assertThat(result.getPublicId()).isEqualTo("studentpg/img-alice-1");
+            assertThat(result.getUrl()).isEqualTo("https://res.cloudinary.com/demo/image/upload/v1/studentpg/img-alice-1.png");
             verify(unassignedImageUploadRepository).save(argThat(upload ->
                     "studentpg/img-alice-1".equals(upload.getPublicId()) &&
-                    "owner-alice".equals(upload.getOwnerId())
+                    "owner-alice".equals(upload.getOwnerId()) &&
+                    "https://res.cloudinary.com/demo/image/upload/v1/studentpg/img-alice-1.png".equals(upload.getUrl()) &&
+                    "png".equals(upload.getFormat()) &&
+                    "image".equals(upload.getResourceType())
             ));
         }
 

@@ -45,6 +45,7 @@ export interface RoomPriceEntry {
 export interface PG {
 
   id: string;
+  version?: number | null;
   createdAt?: string;
 
 updatedAt?: string;

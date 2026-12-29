@@ -5,6 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.access.AccessDeniedException;
@@ -237,6 +238,15 @@ public ResponseEntity<Map<String, Object>> handleConflict(ConflictException ex) 
     response.put("success", false);
     response.put("status", HttpStatus.CONFLICT.value());
     response.put("message", ex.getMessage());
+    return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
+}
+
+@ExceptionHandler(OptimisticLockingFailureException.class)
+public ResponseEntity<Map<String, Object>> handleOptimisticLock(OptimisticLockingFailureException ex) {
+    Map<String, Object> response = new LinkedHashMap<>();
+    response.put("success", false);
+    response.put("status", HttpStatus.CONFLICT.value());
+    response.put("message", "This listing was updated by another request. Please refresh and try again.");
     return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
 }
 

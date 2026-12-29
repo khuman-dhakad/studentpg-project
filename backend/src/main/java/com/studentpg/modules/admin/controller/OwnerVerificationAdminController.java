@@ -1,5 +1,6 @@
 package com.studentpg.modules.admin.controller;
 
+import com.studentpg.modules.admin.dto.request.ApproveOwnerVerificationRequest;
 import com.studentpg.modules.admin.dto.request.RejectOwnerVerificationRequest;
 import com.studentpg.modules.admin.dto.response.OwnerVerificationAdminResponse;
 import com.studentpg.modules.admin.service.AdminService;
@@ -30,8 +31,10 @@ public class OwnerVerificationAdminController {
     }
 
     @GetMapping("/{ownerId}/document")
-    public ResponseEntity<ByteArrayResource> getDocument(@PathVariable String ownerId) {
-        AdminService.VerificationDocument document = adminService.getVerificationDocument(ownerId);
+    public ResponseEntity<ByteArrayResource> getDocument(
+            @PathVariable String ownerId,
+            @RequestParam(required = false) String documentRef) {
+        AdminService.VerificationDocument document = adminService.getVerificationDocument(ownerId, documentRef);
         String safeFilename = (document.filename() == null || document.filename().isBlank())
                 ? "verification-document"
                 : document.filename().replaceAll("[^A-Za-z0-9._-]", "_");
@@ -39,18 +42,22 @@ public class OwnerVerificationAdminController {
                 .contentType(MediaType.parseMediaType(document.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         "inline; filename=\"" + safeFilename + "\"")
+                .header("X-Document-Ref", document.documentRef())
                 .body(new ByteArrayResource(document.data()));
     }
 
     @PatchMapping("/{ownerId}/approve")
-    public ResponseEntity<String> approve(@PathVariable String ownerId) {
-        return ResponseEntity.ok(adminService.approveOwnerVerification(ownerId));
+    public ResponseEntity<String> approve(
+            @PathVariable String ownerId,
+            @Valid @RequestBody ApproveOwnerVerificationRequest request) {
+        return ResponseEntity.ok(adminService.approveOwnerVerification(ownerId, request.expectedDocumentRef()));
     }
 
     @PatchMapping("/{ownerId}/reject")
     public ResponseEntity<String> reject(
             @PathVariable String ownerId,
             @Valid @RequestBody RejectOwnerVerificationRequest request) {
-        return ResponseEntity.ok(adminService.rejectOwnerVerification(ownerId, request.reason()));
+        return ResponseEntity.ok(adminService.rejectOwnerVerification(
+                ownerId, request.reason(), request.expectedDocumentRef()));
     }
 }

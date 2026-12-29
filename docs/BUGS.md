@@ -379,3 +379,17 @@ Per founder instruction:
 3. **`AdminLogoutButton` UI Click (`BUG-023`):** QA script did not open the header dropdown before clicking Logout (`adminLogoutFinalUrl` stayed `/admin`).
 4. **Next.js Login Proxy Cookie Split (`BUG-017`):** Forms currently call backend directly; proxy `Set-Cookie.split(',')` path unexercised at runtime.
 5. **Interactive Stress Cases:** Real file upload multipart flows (blocked by `BUG-015`/`016`), 3G throttling, and double-click form submit on API-connected forms.
+
+---
+
+## 7. Batch 1 Deferred Remediation Backlog (Recorded at Closure)
+
+The following items were explicitly deferred during final Batch 1 (`fix/p0-media-kyc-safety`) closure and remain open for their assigned batches/gates:
+
+1. **R-05 — Client-side `expectedVersion` for destructive and moderation actions (Batch 3):** Owner/admin `deletePG`, `uploadImages`, `deleteImage`, `replaceImage`, `setPublished`, `setFeatured`, `approvePG`, and `rejectPG` rely on server-side `@Version` during execution only and do not yet accept client-supplied `expectedVersion` to reject stale-tab actions.
+2. **R-06 — Production MongoDB unique indexes (Mandatory Batch 5 prerequisite):** Under `MONGO_AUTO_INDEX=false`, run a read-only duplicate/mixed-array audit and manually create both `unassigned_image_uploads.publicId` (unique) and `pg_images_public_id_unique_idx` (partial unique multikey on `pgs.images.publicId`) on MongoDB Atlas before production deployment.
+3. **Multi-image claim reconciliation and residual cleanup risks:** Multi-image claiming (`addPG` / `updatePG`) executes per-image atomic deletes without multi-document transactions; ambiguous write timeouts and `deleteUnassignedImage` / `add-pg` `Promise.all` partial upload failures intentionally preserve assets as safe orphans pending a reconciliation cleanup task. Reference-check-to-Cloudinary-delete remains two separate operations (mitigated by removing DB references first).
+4. **Maximum six featured listings concurrency race (Batch 3):** `AdminService.setFeatured` (`countByIsFeaturedTrue() >= 6` followed by `save()`) is not atomic across concurrent admin requests and can exceed 6 featured listings under race conditions.
+5. **Cloudinary SDK timeouts and deletion-result handling (`R-10`):** `cloudinary.uploader().upload` / `destroy` calls lack custom SDK HTTP timeouts (unlike the 5s/10s bounded `RestTemplate` download client), and `CloudinaryService.deleteImage` does not enforce/return the remote destroy result status.
+6. **KYC response content-type validation and error semantics (`R-11`):** `OwnerVerificationAdminController.getDocument` parses `document.contentType()` without an explicit allowlist, makes `?documentRef=` optional for direct callers, and `AdminService.getVerificationDocument` maps storage retrieval failures to `IllegalStateException` (HTTP `400`) instead of `502`/`503`.
+7. **Production SMTP and Cloudinary staging verification:** Validate real Brevo SMTP STARTTLS handshake under the standard JVM CA truststore (with `mail.smtp.ssl.trust` removed) and real authenticated Cloudinary KYC upload/download/destroy lifecycle in an isolated staging environment prior to production release.
