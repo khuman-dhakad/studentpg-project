@@ -36,18 +36,31 @@ public class PGService {
     private final OwnerRepository ownerRepository;
     private final CloudinaryService cloudinaryService;
     private final com.studentpg.modules.pg.repository.UnassignedImageUploadRepository unassignedImageUploadRepository;
+    private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
 
     @org.springframework.beans.factory.annotation.Autowired
     public PGService(
             PGRepository pgRepository,
             OwnerRepository ownerRepository,
             CloudinaryService cloudinaryService,
-            com.studentpg.modules.pg.repository.UnassignedImageUploadRepository unassignedImageUploadRepository
+            com.studentpg.modules.pg.repository.UnassignedImageUploadRepository unassignedImageUploadRepository,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            org.springframework.data.mongodb.core.MongoTemplate mongoTemplate
     ) {
         this.pgRepository = pgRepository;
         this.ownerRepository = ownerRepository;
         this.cloudinaryService = cloudinaryService;
         this.unassignedImageUploadRepository = unassignedImageUploadRepository;
+        this.mongoTemplate = mongoTemplate;
+    }
+
+    public PGService(
+            PGRepository pgRepository,
+            OwnerRepository ownerRepository,
+            CloudinaryService cloudinaryService,
+            com.studentpg.modules.pg.repository.UnassignedImageUploadRepository unassignedImageUploadRepository
+    ) {
+        this(pgRepository, ownerRepository, cloudinaryService, unassignedImageUploadRepository, null);
     }
 
     public PGService(
@@ -55,7 +68,7 @@ public class PGService {
             OwnerRepository ownerRepository,
             CloudinaryService cloudinaryService
     ) {
-        this(pgRepository, ownerRepository, cloudinaryService, null);
+        this(pgRepository, ownerRepository, cloudinaryService, null, null);
     }
 
 
@@ -510,7 +523,8 @@ if (!owner.isActive()) {
         String confirmPhone = pg.getConfirmContactPhone();
         String aadhaar = pg.getAadhaarNumber();
 
-        boolean ownerModified = false;
+        String cleanPhoneToPersist = null;
+        String maskedAadhaarToPersist = null;
 
         if ((contactPhone != null && !contactPhone.isBlank()) || (confirmPhone != null && !confirmPhone.isBlank())) {
             String cleanPhone = contactPhone == null ? "" : contactPhone.replaceAll("\\D", "");
@@ -527,11 +541,7 @@ if (!owner.isActive()) {
             if (!cleanPhone.equals(cleanConfirm)) {
                 throw new IllegalArgumentException("Contact number and confirm mobile number must match.");
             }
-            owner.setPhone(cleanPhone);
-            if (owner.getWhatsappNumber() == null || owner.getWhatsappNumber().isBlank()) {
-                owner.setWhatsappNumber(cleanPhone);
-            }
-            ownerModified = true;
+            cleanPhoneToPersist = cleanPhone;
         }
 
         if (aadhaar != null && !aadhaar.isBlank()) {
@@ -539,14 +549,50 @@ if (!owner.isActive()) {
                 throw new IllegalArgumentException("Aadhaar number must contain exactly 12 digits.");
             }
             if (owner.getVerificationStatus() != VerificationStatus.VERIFIED) {
-                owner.setVerificationDocumentType("AADHAAR");
-                owner.setVerificationDocumentNumber(AadhaarUtils.mask(aadhaar));
-                ownerModified = true;
+                maskedAadhaarToPersist = AadhaarUtils.mask(aadhaar);
             }
         }
 
-        if (ownerModified) {
-            ownerRepository.save(owner);
+        if (cleanPhoneToPersist != null || maskedAadhaarToPersist != null) {
+            if (mongoTemplate == null) {
+                throw new IllegalStateException("Owner onboarding persistence is unavailable.");
+            }
+            if (cleanPhoneToPersist != null) {
+                mongoTemplate.updateFirst(
+                        org.springframework.data.mongodb.core.query.Query.query(
+                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(owner.getId())),
+                        new org.springframework.data.mongodb.core.query.Update().set("phone", cleanPhoneToPersist),
+                        Owner.class
+                );
+                mongoTemplate.updateFirst(
+                        org.springframework.data.mongodb.core.query.Query.query(
+                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(owner.getId())
+                                        .orOperator(
+                                                org.springframework.data.mongodb.core.query.Criteria.where("whatsappNumber").is(null),
+                                                org.springframework.data.mongodb.core.query.Criteria.where("whatsappNumber").is("")
+                                        )),
+                        new org.springframework.data.mongodb.core.query.Update().set("whatsappNumber", cleanPhoneToPersist),
+                        Owner.class
+                );
+                owner.setPhone(cleanPhoneToPersist);
+                if (owner.getWhatsappNumber() == null || owner.getWhatsappNumber().isBlank()) {
+                    owner.setWhatsappNumber(cleanPhoneToPersist);
+                }
+            }
+            if (maskedAadhaarToPersist != null) {
+                // Guard against overwriting an owner who was concurrently verified by an admin.
+                mongoTemplate.updateFirst(
+                        org.springframework.data.mongodb.core.query.Query.query(
+                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(owner.getId())
+                                        .and("verificationStatus").ne(VerificationStatus.VERIFIED)),
+                        new org.springframework.data.mongodb.core.query.Update()
+                                .set("verificationDocumentType", "AADHAAR")
+                                .set("verificationDocumentNumber", maskedAadhaarToPersist),
+                        Owner.class
+                );
+                owner.setVerificationDocumentType("AADHAAR");
+                owner.setVerificationDocumentNumber(maskedAadhaarToPersist);
+            }
         }
 
         // Never leave write-only onboarding fields populated on the PG object

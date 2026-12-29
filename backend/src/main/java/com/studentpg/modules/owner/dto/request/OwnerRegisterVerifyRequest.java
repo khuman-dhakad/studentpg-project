@@ -19,10 +19,15 @@ public class OwnerRegisterVerifyRequest {
     @Pattern(regexp = "^\\d{6}$", message = "OTP must be 6 digits")
     private String otp;
 
+    @NotBlank(message = "Registration challenge ID is required")
+    @Pattern(regexp = "^[0-9a-f]{32}$", message = "Invalid registration challenge ID")
+    private String challengeId;
+
     @Size(max = 50, message = "Name must not exceed 50 characters")
     private String name;
 
-    @Size(max = 64, message = "Password must not exceed 64 characters")
+    @NotBlank(message = "Password is required")
+    @Size(min = 8, max = 64, message = "Password must be between 8 and 64 characters")
     private String password;
 
     @Size(max = 15, message = "Phone must not exceed 15 characters")
@@ -38,10 +43,19 @@ public class OwnerRegisterVerifyRequest {
         this.otp = otp;
     }
 
+    public OwnerRegisterVerifyRequest(String email, String challengeId, String otp, String password) {
+        this.email = email;
+        this.challengeId = challengeId;
+        this.otp = otp;
+        this.password = password;
+    }
+
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
     public String getOtp() { return otp; }
     public void setOtp(String otp) { this.otp = otp; }
+    public String getChallengeId() { return challengeId; }
+    public void setChallengeId(String challengeId) { this.challengeId = challengeId; }
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
     public String getPassword() { return password; }

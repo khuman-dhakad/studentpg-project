@@ -1,21 +1,31 @@
 package com.studentpg.modules.owner.service;
 
+import com.studentpg.common.exception.ConflictException;
+import com.studentpg.common.exception.RateLimitExceededException;
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import com.studentpg.infrastructure.email.EmailService;
 import com.studentpg.modules.owner.dto.request.ChangePasswordRequest;
 import com.studentpg.modules.owner.dto.request.ForgotPasswordRequest;
 import com.studentpg.modules.owner.dto.request.OwnerRegisterRequest;
 import com.studentpg.modules.owner.dto.request.OwnerRegisterVerifyRequest;
+import com.studentpg.modules.owner.dto.request.ResendRegistrationOtpRequest;
 import com.studentpg.modules.owner.dto.request.ResetPasswordRequest;
 import com.studentpg.modules.owner.dto.request.UpdateOwnerProfileRequest;
+import com.studentpg.modules.owner.dto.request.VerifyEmailChangeRequest;
 import com.studentpg.modules.owner.dto.response.OwnerProfileResponse;
 import com.studentpg.modules.owner.entity.Owner;
+import com.studentpg.modules.owner.entity.PendingRegistration;
 import com.studentpg.modules.admin.repository.AdminRepository;
 import com.studentpg.modules.owner.entity.VerificationStatus;
 import com.studentpg.modules.owner.dto.request.OwnerVerificationRequest;
 import com.studentpg.modules.owner.repository.OwnerRepository;
 import com.studentpg.security.jwt.JwtService;
-import lombok.RequiredArgsConstructor;
+import com.mongodb.MongoException;
+import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.FindOneAndUpdateOptions;
+import com.mongodb.client.model.ReturnDocument;
+import org.bson.Document;
+import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,23 +35,21 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
-import org.springframework.mail.MailException;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.io.IOException;
-import java.security.SecureRandom;
+import java.util.Date;
+import java.util.List;
 import java.util.Map;
-
-
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
+import java.util.regex.Pattern;
 import java.time.Instant;
 
  
@@ -53,23 +61,35 @@ public class OwnerService {
     private static final Logger logger =
             LoggerFactory.getLogger(OwnerService.class);
 
-    private static final int MAX_LOGIN_ATTEMPTS = 5;
-  
+    private static final int MAX_OTP_ATTEMPTS = 5;
+    private static final long OTP_VALID_MILLIS = 10 * 60 * 1000L;
+    private static final long PENDING_REGISTRATION_TTL_MILLIS = 24L * 60L * 60L * 1000L;
+    private static final int MAX_TX_TRANSIENT_RETRIES = 2;
+    private static final long MAX_VERIFICATION_DOCUMENT_BYTES = 5L * 1024 * 1024;
 
-    private static final long LOGIN_LOCK_MILLIS =
-            15 * 60 * 1000L;
+    public record RegistrationResult(String message, String challengeId) {}
+    public record VerificationResult(boolean success, String message, Owner createdOwner) {}
 
-    private static final long OTP_VALID_MILLIS =
-            10 * 60 * 1000L;
+    private static final class RegistrationAbortException extends RuntimeException {
+        RegistrationAbortException(String reason) {
+            super(reason);
+        }
+    }
 
-    private static final long OTP_COOLDOWN_MILLIS =
-            60 * 1000L;
-
-    private static final int OTP_MAX_PER_HOUR = 5;
-        private static final long MAX_VERIFICATION_DOCUMENT_BYTES = 5L * 1024 * 1024;
-
-    private static final long OTP_WINDOW_MILLIS =
-            60 * 60 * 1000L;
+    public static final String GENERIC_REGISTER_MESSAGE =
+            "If this email is eligible, a verification code has been sent.";
+    public static final String GENERIC_RESEND_MESSAGE =
+            "If an unverified account exists with this email, a new verification code has been sent.";
+    public static final String GENERIC_FORGOT_PASSWORD_MESSAGE =
+            "If an account exists with this email, a reset code has been sent.";
+    public static final String GENERIC_VERIFY_REG_FAIL_MESSAGE =
+            "Invalid or expired verification code.";
+    public static final String GENERIC_RESET_FAIL_MESSAGE =
+            "Invalid or expired reset code.";
+    public static final String EMAIL_CHANGE_VERIFIED_MESSAGE =
+            "Email address updated and verified successfully. Please log in again.";
+    public static final String GENERIC_EMAIL_CHANGE_FAIL_MESSAGE =
+            "Invalid or expired verification code.";
 
     private final OwnerRepository ownerRepository;
     private final AdminRepository adminRepository;
@@ -79,6 +99,9 @@ public class OwnerService {
 
     private final PasswordEncoder passwordEncoder;
     private final MongoTemplate mongoTemplate;
+    private final OtpCryptoService otpCryptoService;
+    private final OtpRateLimitService otpRateLimitService;
+    private final PlatformTransactionManager transactionManager;
 
     @Autowired
     public OwnerService(
@@ -88,7 +111,10 @@ public class OwnerService {
             CloudinaryService cloudinaryService,
             EmailService emailService,
             PasswordEncoder passwordEncoder,
-            @Autowired(required = false) MongoTemplate mongoTemplate
+            @Autowired(required = false) MongoTemplate mongoTemplate,
+            OtpCryptoService otpCryptoService,
+            OtpRateLimitService otpRateLimitService,
+            @Autowired(required = false) PlatformTransactionManager transactionManager
     ) {
         this.ownerRepository = ownerRepository;
         this.adminRepository = adminRepository;
@@ -97,6 +123,37 @@ public class OwnerService {
         this.emailService = emailService;
         this.passwordEncoder = passwordEncoder;
         this.mongoTemplate = mongoTemplate;
+        this.otpCryptoService = otpCryptoService;
+        this.otpRateLimitService = otpRateLimitService;
+        this.transactionManager = transactionManager;
+    }
+
+    public OwnerService(
+            OwnerRepository ownerRepository,
+            AdminRepository adminRepository,
+            JwtService jwtService,
+            CloudinaryService cloudinaryService,
+            EmailService emailService,
+            PasswordEncoder passwordEncoder,
+            MongoTemplate mongoTemplate,
+            OtpCryptoService otpCryptoService,
+            OtpRateLimitService otpRateLimitService
+    ) {
+        this(ownerRepository, adminRepository, jwtService, cloudinaryService, emailService, passwordEncoder,
+                mongoTemplate, otpCryptoService, otpRateLimitService, null);
+    }
+
+    public OwnerService(
+            OwnerRepository ownerRepository,
+            AdminRepository adminRepository,
+            JwtService jwtService,
+            CloudinaryService cloudinaryService,
+            EmailService emailService,
+            PasswordEncoder passwordEncoder,
+            MongoTemplate mongoTemplate
+    ) {
+        this(ownerRepository, adminRepository, jwtService, cloudinaryService, emailService, passwordEncoder,
+                mongoTemplate, null, null, null);
     }
 
     public OwnerService(
@@ -107,7 +164,8 @@ public class OwnerService {
             EmailService emailService,
             PasswordEncoder passwordEncoder
     ) {
-        this(ownerRepository, adminRepository, jwtService, cloudinaryService, emailService, passwordEncoder, null);
+        this(ownerRepository, adminRepository, jwtService, cloudinaryService, emailService, passwordEncoder,
+                null, null, null, null);
     }
 
     // =========================================================
@@ -161,160 +219,360 @@ public class OwnerService {
     }
 }
 
-   public String registerOwner(
-        OwnerRegisterRequest request
-) {
+   public String registerOwner(OwnerRegisterRequest request) {
+       return registerOwnerWithChallenge(request).message();
+   }
 
-    String email =
-            normalizeEmail(request.getEmail());
-            validatePassword(request.getPassword());    
+   /**
+    * Stores new unverified registration attempts strictly inside {@code pending_registrations}
+    * (never in {@code owners}) so independent attempts cannot overwrite or activate each other.
+    * Always returns a random opaque challengeId alongside the generic message for anti-enumeration.
+    */
+   public RegistrationResult registerOwnerWithChallenge(OwnerRegisterRequest request) {
+       String email = normalizeEmail(request.getEmail());
+       validatePassword(request.getPassword());
+       requireOtpInfrastructure();
 
-    if (adminRepository.existsByEmailIgnoreCase(email)) {
-        throw new IllegalStateException("Email already exists");
-    }
+       String challengeId = otpCryptoService.generateChallengeId();
 
-    Owner existingOwner = ownerRepository.findByEmailIgnoreCase(email).orElse(null);
-    if (existingOwner != null && existingOwner.isEmailVerified()) {
-        throw new IllegalStateException("Email already exists");
-    }
+       // Never overwrite, duplicate, or activate existing admins, verified owners,
+       // suspended/disabled owners, or legacy unverified owner records.
+       if (adminRepository.existsByEmailIgnoreCase(email) || ownerRepository.existsByEmailIgnoreCase(email)) {
+           return new RegistrationResult(GENERIC_REGISTER_MESSAGE, challengeId);
+       }
 
-    long now = System.currentTimeMillis();
-    String otp = generateOtp();
-    String otpHash = hashOtp(otp);
+       long now = System.currentTimeMillis();
+       OtpRateLimitService.ReservationResult reservation =
+               otpRateLimitService.reserveOtpIssuance(OtpPurpose.REGISTRATION, email, now);
+       if (reservation.status() == OtpRateLimitService.Status.UNAVAILABLE) {
+           throw new IllegalStateException("Unable to process verification request right now. Please try again in a moment.");
+       }
+       if (!reservation.isAllowed()) {
+           return new RegistrationResult(GENERIC_REGISTER_MESSAGE, challengeId);
+       }
 
-    Owner owner = existingOwner != null ? existingOwner : new Owner();
+       String trimmedName = request.getName().trim();
+       String trimmedPhone = request.getPhone() != null && !request.getPhone().isBlank()
+               ? request.getPhone().trim() : null;
+       String trimmedWhatsapp = request.getWhatsappNumber() != null && !request.getWhatsappNumber().isBlank()
+               ? request.getWhatsappNumber().trim() : null;
 
-    owner.setName(
-            request.getName().trim()
-    );
+       String otp = otpCryptoService.generateOtp();
+       String otpHash = otpCryptoService.createEncodedChallengeHash(
+               OtpPurpose.REGISTRATION, challengeId, email, otp);
 
-    owner.setEmail(email);
+       if (!sendOtpEmailSafely("registration", () -> emailService.sendRegistrationOtpEmail(email, otp, trimmedName))) {
+           // Preserve uniform 201 anti-enumeration response and keep quota consumed.
+           return new RegistrationResult(GENERIC_REGISTER_MESSAGE, challengeId);
+       }
 
-    if (request.getPhone() != null && !request.getPhone().isBlank()) {
-        owner.setPhone(request.getPhone().trim());
-    } else if (existingOwner == null) {
-        owner.setPhone(null);
-    }
+       PendingRegistration pending = new PendingRegistration();
+       pending.setId(challengeId);
+       pending.setEmail(email);
+       pending.setName(trimmedName);
+       pending.setPhone(trimmedPhone);
+       pending.setWhatsappNumber(trimmedWhatsapp);
+       pending.setPasswordHash(passwordEncoder.encode(request.getPassword()));
+       pending.setOtpHash(otpHash);
+       pending.setOtpExpiry(now + OTP_VALID_MILLIS);
+       pending.setOtpAttempts(0);
+       pending.setCreatedAt(Instant.ofEpochMilli(now));
+       pending.setExpiresAt(Instant.ofEpochMilli(now + PENDING_REGISTRATION_TTL_MILLIS));
 
-    if (request.getWhatsappNumber() != null
-            && !request.getWhatsappNumber().isBlank()) {
+       try {
+           mongoTemplate.insert(pending);
+       } catch (DuplicateKeyException ex) {
+           return new RegistrationResult(GENERIC_REGISTER_MESSAGE, challengeId);
+       }
 
-        owner.setWhatsappNumber(
-                request.getWhatsappNumber().trim()
-        );
-    }
+       return new RegistrationResult(GENERIC_REGISTER_MESSAGE, challengeId);
+   }
 
-    owner.setPassword(
-            passwordEncoder.encode(
-                    request.getPassword()
-            )
-    );
-
-    owner.setRole("OWNER");
-    owner.setActive(false);
-    owner.setEmailVerified(false);
-    owner.setRegistrationOtpHash(otpHash);
-    owner.setRegistrationOtpExpiry(now + OTP_VALID_MILLIS);
-
-    try {
-        emailService.sendRegistrationOtpEmail(email, otp);
-    } catch (Exception ex) {
-        logger.error("Registration OTP send failed for owner {}. Error: {}", email, ex.getMessage(), ex);
-        throw new IllegalStateException("Unable to send verification OTP email. Please try again in a moment.", ex);
-    }
-
-    owner.setLastOtpSentAt(now);
-    if (owner.getOtpWindowStart() == null || now - owner.getOtpWindowStart() >= OTP_WINDOW_MILLIS) {
-        owner.setOtpWindowStart(now);
-        owner.setOtpRequestCount(1);
-    } else {
-        owner.setOtpRequestCount(owner.getOtpRequestCount() + 1);
-    }
-
-    ownerRepository.save(owner);
-
-    return "Verification code sent to your email. Please verify before logging in.";
-}
-
-    public String resendRegistrationOtp(String rawEmail) {
-        if (rawEmail == null || rawEmail.isBlank()) {
+    /**
+     * Resends an OTP strictly for the exact pending registration challenge while enforcing
+     * the identity-wide rolling-hour quota and 60s cooldown. Never modifies profile/password
+     * fields and never targets legacy {@code owners} records.
+     */
+    public String resendRegistrationOtp(ResendRegistrationOtpRequest request) {
+        if (request == null || request.getEmail() == null || request.getEmail().isBlank()) {
             throw new IllegalArgumentException("Email is required");
         }
-        String email = normalizeEmail(rawEmail);
-        Owner owner = ownerRepository.findByEmailIgnoreCase(email).orElse(null);
-        if (owner == null) {
-            return "If an unverified account exists with this email, a new verification code has been sent.";
+        String email = normalizeEmail(request.getEmail());
+        String challengeId = request.getChallengeId() == null ? "" : request.getChallengeId().trim();
+        requireOtpInfrastructure();
+        if (!otpCryptoService.isValidChallengeId(challengeId)) {
+            throw new IllegalArgumentException("Invalid registration challenge ID");
         }
-        if (owner.isEmailVerified()) {
-            throw new IllegalStateException("Email is already verified. Please log in.");
+
+        if (adminRepository.existsByEmailIgnoreCase(email) || ownerRepository.existsByEmailIgnoreCase(email)) {
+            return GENERIC_RESEND_MESSAGE;
         }
 
         long now = System.currentTimeMillis();
-        if (owner.getLastOtpSentAt() != null && now - owner.getLastOtpSentAt() < OTP_COOLDOWN_MILLIS) {
-            long secondsLeft = (OTP_COOLDOWN_MILLIS - (now - owner.getLastOtpSentAt())) / 1000 + 1;
-            throw new IllegalStateException("Please wait " + secondsLeft + " second(s) before requesting another code.");
+        PendingRegistration pending = mongoTemplate.findOne(
+                Query.query(Criteria.where("_id").is(challengeId).and("email").is(email)),
+                PendingRegistration.class
+        );
+        if (pending == null || pending.getExpiresAt() == null
+                || now >= pending.getExpiresAt().toEpochMilli()) {
+            return GENERIC_RESEND_MESSAGE;
         }
 
-        if (owner.getOtpWindowStart() == null || now - owner.getOtpWindowStart() >= OTP_WINDOW_MILLIS) {
-            owner.setOtpWindowStart(now);
-            owner.setOtpRequestCount(0);
+        OtpRateLimitService.ReservationResult reservation =
+                otpRateLimitService.reserveOtpIssuance(OtpPurpose.REGISTRATION, email, now);
+        if (reservation.status() == OtpRateLimitService.Status.UNAVAILABLE) {
+            throw new IllegalStateException("Unable to process verification request right now. Please try again in a moment.");
+        }
+        if (!reservation.isAllowed()) {
+            return GENERIC_RESEND_MESSAGE;
         }
 
-        if (owner.getOtpRequestCount() >= OTP_MAX_PER_HOUR) {
-            throw new IllegalStateException("Too many OTP requests. Please try again later.");
+        String otp = otpCryptoService.generateOtp();
+        String otpHash = otpCryptoService.createEncodedChallengeHash(
+                OtpPurpose.REGISTRATION, challengeId, email, otp);
+
+        PendingRegistration updated = mongoTemplate.findAndModify(
+                Query.query(new Criteria().andOperator(
+                        Criteria.where("_id").is(challengeId),
+                        Criteria.where("email").is(email),
+                        Criteria.where("passwordHash").is(pending.getPasswordHash()),
+                        Criteria.where("expiresAt").gt(Date.from(Instant.ofEpochMilli(now)))
+                )),
+                new Update()
+                        .set("otpHash", otpHash)
+                        .set("otpExpiry", now + OTP_VALID_MILLIS)
+                        .set("otpAttempts", 0),
+                FindAndModifyOptions.options().returnNew(true),
+                PendingRegistration.class
+        );
+        if (updated == null) {
+            return GENERIC_RESEND_MESSAGE;
         }
 
-        String otp = generateOtp();
-        String otpHash = hashOtp(otp);
-
-        try {
-            emailService.sendRegistrationOtpEmail(email, otp);
-        } catch (Exception ex) {
-            logger.error("Registration OTP resend failed for owner {}. Error: {}", email, ex.getMessage(), ex);
-            throw new IllegalStateException("Unable to send verification OTP email. Please try again in a moment.", ex);
-        }
-
-        owner.setRegistrationOtpHash(otpHash);
-        owner.setRegistrationOtpExpiry(now + OTP_VALID_MILLIS);
-        owner.setLastOtpSentAt(now);
-        owner.setOtpRequestCount(owner.getOtpRequestCount() + 1);
-        ownerRepository.save(owner);
-
-        return "A new verification code has been sent to your email.";
+        sendOtpEmailSafely("registration-resend",
+                () -> emailService.sendRegistrationOtpEmail(email, otp, updated.getName()));
+        return GENERIC_RESEND_MESSAGE;
     }
 
     public String verifyOwnerRegistration(OwnerRegisterVerifyRequest request) {
+        return verifyOwnerRegistrationResult(request).message();
+    }
+
+    /**
+     * Atomically consumes the exact {@code pending_registrations} challenge and creates a
+     * brand-new verified {@code Owner} inside a MongoDB replica-set transaction ONLY when both
+     * the challenge-bound v2 HMAC OTP and the matching password succeed.
+     * Legacy unverified {@code owners} records are NEVER activated by this endpoint.
+     */
+    public VerificationResult verifyOwnerRegistrationResult(OwnerRegisterVerifyRequest request) {
+        if (request == null || request.getEmail() == null || request.getEmail().isBlank()) {
+            return new VerificationResult(false, GENERIC_VERIFY_REG_FAIL_MESSAGE, null);
+        }
         String email = normalizeEmail(request.getEmail());
+        String challengeId = request.getChallengeId() == null ? "" : request.getChallengeId().trim();
         String otp = request.getOtp() == null ? "" : request.getOtp().trim();
+        String rawPassword = request.getPassword();
+        requireOtpInfrastructure();
 
-        Owner owner = ownerRepository.findByEmailIgnoreCase(email).orElse(null);
-        if (owner == null) {
-            return "Invalid verification request.";
+        if (!otpCryptoService.isValidChallengeId(challengeId) || rawPassword == null || rawPassword.isBlank()) {
+            return new VerificationResult(false, GENERIC_VERIFY_REG_FAIL_MESSAGE, null);
+        }
+        if (transactionManager == null) {
+            throw new IllegalStateException("Registration transaction service is unavailable.");
         }
 
-        if (owner.getRegistrationOtpHash() == null || owner.getRegistrationOtpExpiry() == null) {
-            return "Verification code not found. Please register again.";
+        PendingRegistration pending = mongoTemplate.findOne(
+                Query.query(Criteria.where("_id").is(challengeId).and("email").is(email)),
+                PendingRegistration.class
+        );
+        if (pending == null) {
+            return new VerificationResult(false, GENERIC_VERIFY_REG_FAIL_MESSAGE, null);
         }
 
-        if (System.currentTimeMillis() > owner.getRegistrationOtpExpiry()) {
-            owner.setRegistrationOtpHash(null);
-            owner.setRegistrationOtpExpiry(null);
-            owner.setActive(false);
-            ownerRepository.save(owner);
-            return "Verification code expired. Please register again.";
+        String storedHash = pending.getOtpHash();
+        if (storedHash == null || storedHash.isBlank()
+                || !otpCryptoService.isEncodedV2ChallengeFormat(storedHash)) {
+            return new VerificationResult(false, GENERIC_VERIFY_REG_FAIL_MESSAGE, null);
         }
 
-        if (!owner.getRegistrationOtpHash().equals(hashOtp(otp))) {
-            return "Incorrect verification code.";
+        long now = System.currentTimeMillis();
+        // Explicit expiry checks — never rely solely on MongoDB TTL cleanup.
+        if (now > pending.getOtpExpiry()
+                || pending.getExpiresAt() == null
+                || now >= pending.getExpiresAt().toEpochMilli()) {
+            atomicInvalidatePendingRegistration(challengeId, email, storedHash, 0);
+            return new VerificationResult(false, GENERIC_VERIFY_REG_FAIL_MESSAGE, null);
         }
 
-        owner.setEmailVerified(true);
-        owner.setActive(true);
-        owner.setRegistrationOtpHash(null);
-        owner.setRegistrationOtpExpiry(null);
-        ownerRepository.save(owner);
+        if (pending.getOtpAttempts() >= MAX_OTP_ATTEMPTS) {
+            atomicInvalidatePendingRegistration(challengeId, email, storedHash, MAX_OTP_ATTEMPTS);
+            return new VerificationResult(false, GENERIC_VERIFY_REG_FAIL_MESSAGE, null);
+        }
 
-        return "Email verified successfully. You can now log in.";
+        boolean otpMatches = otpCryptoService.verifyEncodedV2Otp(
+                OtpPurpose.REGISTRATION, challengeId, email, storedHash, otp);
+        boolean passwordMatches = pending.getPasswordHash() != null
+                && passwordEncoder.matches(rawPassword, pending.getPasswordHash());
+        if (!otpMatches || !passwordMatches) {
+            atomicRecordPendingRegistrationFailure(challengeId, email, storedHash, now);
+            return new VerificationResult(false, GENERIC_VERIFY_REG_FAIL_MESSAGE, null);
+        }
+
+        if (adminRepository.existsByEmailIgnoreCase(email) || ownerRepository.existsByEmailIgnoreCase(email)) {
+            atomicInvalidatePendingRegistration(challengeId, email, storedHash, pending.getOtpAttempts());
+            return new VerificationResult(false, GENERIC_VERIFY_REG_FAIL_MESSAGE, null);
+        }
+
+        Owner created = executeAtomicRegistrationTransaction(pending, email, challengeId, storedHash, now);
+        if (created == null) {
+            return new VerificationResult(false, GENERIC_VERIFY_REG_FAIL_MESSAGE, null);
+        }
+        return new VerificationResult(true, "Email verified successfully. You can now log in.", created);
+    }
+
+    private Owner executeAtomicRegistrationTransaction(
+            PendingRegistration pending,
+            String email,
+            String challengeId,
+            String storedHash,
+            long now
+    ) {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        Pattern exactEmailIgnoreCase = Pattern.compile("^" + Pattern.quote(email) + "$", Pattern.CASE_INSENSITIVE);
+        int attempt = 0;
+
+        while (true) {
+            try {
+                return tx.execute(status -> {
+                    Query consumeQuery = Query.query(new Criteria().andOperator(
+                            Criteria.where("_id").is(challengeId),
+                            Criteria.where("email").is(email),
+                            Criteria.where("passwordHash").is(pending.getPasswordHash()),
+                            Criteria.where("otpHash").is(storedHash),
+                            Criteria.where("otpExpiry").gt(now),
+                            Criteria.where("expiresAt").gt(Date.from(Instant.ofEpochMilli(now))),
+                            activeAttemptsCriteria("otpAttempts")
+                    ));
+                    PendingRegistration consumed = mongoTemplate.findAndRemove(consumeQuery, PendingRegistration.class);
+                    if (consumed == null) {
+                        status.setRollbackOnly();
+                        return null;
+                    }
+
+                    boolean emailTaken = mongoTemplate.exists(
+                            Query.query(Criteria.where("email").regex(exactEmailIgnoreCase)), "admins")
+                            || mongoTemplate.exists(
+                            Query.query(Criteria.where("email").regex(exactEmailIgnoreCase)), "owners");
+                    if (emailTaken) {
+                        throw new RegistrationAbortException("email_already_exists");
+                    }
+
+                    Owner owner = new Owner();
+                    owner.setId(new ObjectId().toHexString());
+                    owner.setName(consumed.getName());
+                    owner.setEmail(email);
+                    owner.setPhone(consumed.getPhone());
+                    owner.setWhatsappNumber(consumed.getWhatsappNumber());
+                    owner.setPassword(consumed.getPasswordHash());
+                    owner.setRole("OWNER");
+                    owner.setActive(true);
+                    owner.setEmailVerified(true);
+                    owner.setTokenVersion(0L);
+
+                    Owner inserted = mongoTemplate.insert(owner);
+                    // Remove any other competing pending challenges for the verified email atomically.
+                    mongoTemplate.remove(
+                            Query.query(Criteria.where("email").is(email)),
+                            PendingRegistration.class
+                    );
+                    return inserted;
+                });
+            } catch (RegistrationAbortException | DuplicateKeyException ex) {
+                return null;
+            } catch (RuntimeException ex) {
+                if (hasMongoErrorLabel(ex, "UnknownTransactionCommitResult")) {
+                    // Ambiguous commit: fail closed without retrying or issuing a session cookie.
+                    logger.error("Registration transaction commit outcome is ambiguous ({})",
+                            ex.getClass().getSimpleName());
+                    throw new IllegalStateException(
+                            "Unable to confirm registration right now. Please try logging in or registering again.");
+                }
+                if (hasMongoErrorLabel(ex, "TransientTransactionError") && attempt < MAX_TX_TRANSIENT_RETRIES) {
+                    attempt++;
+                    logger.warn("Retrying transient registration transaction error (attempt {})", attempt);
+                    continue;
+                }
+                logger.error("Registration transaction failed ({})", ex.getClass().getSimpleName());
+                throw new IllegalStateException("Unable to complete registration right now. Please try again.");
+            }
+        }
+    }
+
+    private static boolean hasMongoErrorLabel(Throwable ex, String label) {
+        Throwable cursor = ex;
+        while (cursor != null) {
+            if (cursor instanceof MongoException mongoEx && mongoEx.hasErrorLabel(label)) {
+                return true;
+            }
+            cursor = cursor.getCause();
+        }
+        return false;
+    }
+
+    private void atomicInvalidatePendingRegistration(
+            String challengeId,
+            String email,
+            String expectedHash,
+            int finalAttempts
+    ) {
+        mongoTemplate.findAndModify(
+                Query.query(new Criteria().andOperator(
+                        Criteria.where("_id").is(challengeId),
+                        Criteria.where("email").is(email),
+                        Criteria.where("otpHash").is(expectedHash)
+                )),
+                new Update()
+                        .unset("otpHash")
+                        .unset("otpExpiry")
+                        .set("otpAttempts", finalAttempts),
+                FindAndModifyOptions.options().returnNew(false),
+                PendingRegistration.class
+        );
+    }
+
+    private void atomicRecordPendingRegistrationFailure(
+            String challengeId,
+            String email,
+            String expectedHash,
+            long nowMillis
+    ) {
+        MongoCollection<Document> pendingCol = mongoTemplate.getCollection("pending_registrations");
+        Document filter = new Document("_id", challengeId)
+                .append("email", email)
+                .append("otpHash", expectedHash)
+                .append("otpExpiry", new Document("$gt", nowMillis))
+                .append("$or", List.of(
+                        new Document("otpAttempts", new Document("$lt", MAX_OTP_ATTEMPTS)),
+                        new Document("otpAttempts", null)
+                ));
+        List<Document> pipeline = List.of(
+                new Document("$set", new Document(
+                        "otpAttempts",
+                        new Document("$add", List.of(new Document("$ifNull", List.of("$otpAttempts", 0)), 1))
+                ))
+        );
+        Document updated = pendingCol.findOneAndUpdate(
+                filter,
+                pipeline,
+                new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER)
+        );
+        if (updated == null) {
+            return;
+        }
+        Number count = updated.get("otpAttempts", Number.class);
+        if (count != null && count.intValue() >= MAX_OTP_ATTEMPTS) {
+            atomicInvalidatePendingRegistration(challengeId, email, expectedHash, count.intValue());
+        }
     }
 
     public Owner getVerifiedOwnerForSession(String rawEmail) {
@@ -341,9 +599,10 @@ public class OwnerService {
                 owner.getEmail(),
                 owner.getPhone(),
                 owner.getRole(),
-                                owner.getWhatsappNumber(),
-                                owner.getVerificationStatus(),
-                                owner.getVerificationRejectionReason()
+                owner.getWhatsappNumber(),
+                owner.getVerificationStatus(),
+                owner.getVerificationRejectionReason(),
+                owner.getPendingEmail()
         );
     }
 
@@ -576,79 +835,211 @@ public class OwnerService {
     public String updateMyProfile(
             UpdateOwnerProfileRequest request
     ) {
-
-        Owner owner =
-                getLoggedInOwner();
-
-        String newEmail =
-                normalizeEmail(request.getEmail());
+        Owner owner = getLoggedInOwner();
+        String newEmail = normalizeEmail(request.getEmail());
         boolean emailChanged = !newEmail.equalsIgnoreCase(owner.getEmail());
 
-        if (emailChanged && adminRepository.existsByEmailIgnoreCase(newEmail)) {
+        String trimmedName = request.getName().trim();
+        String trimmedPhone = request.getPhone().trim();
+        String trimmedWhatsapp = request.getWhatsappNumber() == null
+                ? null
+                : request.getWhatsappNumber().trim();
+
+        if (!emailChanged) {
+            if (mongoTemplate == null) {
+                throw new IllegalStateException("Profile persistence is unavailable.");
+            }
+            Owner updatedProfile = mongoTemplate.findAndModify(
+                    activeOwnerAuthorizationGuard(owner),
+                    new Update()
+                            .set("name", trimmedName)
+                            .set("phone", trimmedPhone)
+                            .set("whatsappNumber", trimmedWhatsapp),
+                    FindAndModifyOptions.options().returnNew(true),
+                    Owner.class
+            );
+            if (updatedProfile == null) {
+                throw new ConflictException("Your account state changed. Please log in again.");
+            }
+            return "Profile updated successfully";
+        }
+
+        // Email change requires OTP infrastructure, current password verification, and persistent rate limiting.
+        requireOtpInfrastructure();
+
+        String currentPassword = request.getCurrentPassword();
+        if (currentPassword == null || currentPassword.isBlank()) {
+            throw new IllegalArgumentException("Current password is required to change your email address.");
+        }
+
+        long now = System.currentTimeMillis();
+        OtpRateLimitService.ReservationResult pwReservation =
+                otpRateLimitService.reserveEmailChangePasswordCheck(owner.getId(), now);
+        if (pwReservation.status() == OtpRateLimitService.Status.UNAVAILABLE) {
+            throw new IllegalStateException("Unable to process email change request right now. Please try again in a moment.");
+        }
+        if (!pwReservation.isAllowed()) {
+            throw new RateLimitExceededException(
+                    "Too many incorrect password attempts. Please try again later.",
+                    pwReservation.retryAfterSeconds()
+            );
+        }
+
+        if (owner.getPassword() == null || !passwordEncoder.matches(currentPassword, owner.getPassword())) {
+            throw new BadCredentialsException("Current password is incorrect.");
+        }
+        otpRateLimitService.resetEmailChangePasswordCheck(owner.getId());
+
+        if (adminRepository.existsByEmailIgnoreCase(newEmail)) {
             throw new DuplicateKeyException("Email already exists");
         }
 
-        Owner existingOwner =
-                ownerRepository.findByEmailIgnoreCase(newEmail).orElse(null);
-
-        if (existingOwner != null
-                && !existingOwner.getId()
-                .equals(owner.getId())) {
+        Owner existingOwner = ownerRepository.findByEmailIgnoreCase(newEmail).orElse(null);
+        if (existingOwner != null && !existingOwner.getId().equals(owner.getId())) {
             throw new DuplicateKeyException("Email already exists");
         }
 
-        if (emailChanged) {
-            long now = System.currentTimeMillis();
-            String otp = generateOtp();
-            String otpHash = hashOtp(otp);
-
-            try {
-                emailService.sendRegistrationOtpEmail(newEmail, otp);
-            } catch (Exception ex) {
-                logger.error("Email change OTP send failed for owner {} -> {}. Error: {}",
-                        owner.getId(), newEmail, ex.getMessage(), ex);
-                throw new IllegalStateException(
-                        "Unable to send verification OTP email. Please try again in a moment.",
-                        ex
-                );
-            }
-
-            owner.setEmail(newEmail);
-            owner.setEmailVerified(false);
-            owner.setActive(false);
-            owner.setTokenVersion(owner.getTokenVersion() + 1);
-            owner.setRegistrationOtpHash(otpHash);
-            owner.setRegistrationOtpExpiry(now + OTP_VALID_MILLIS);
-            owner.setLastOtpSentAt(now);
-            if (owner.getOtpWindowStart() == null || now - owner.getOtpWindowStart() >= OTP_WINDOW_MILLIS) {
-                owner.setOtpWindowStart(now);
-                owner.setOtpRequestCount(1);
-            } else {
-                owner.setOtpRequestCount(owner.getOtpRequestCount() + 1);
-            }
-        } else {
-            owner.setEmail(newEmail);
+        OtpRateLimitService.ReservationResult otpReservation =
+                otpRateLimitService.reserveOtpIssuance(OtpPurpose.EMAIL_CHANGE, newEmail, now);
+        if (otpReservation.status() == OtpRateLimitService.Status.UNAVAILABLE) {
+            throw new IllegalStateException("Unable to process email change request right now. Please try again in a moment.");
+        }
+        if (otpReservation.status() == OtpRateLimitService.Status.COOLDOWN) {
+            throw new RateLimitExceededException(
+                    "Please wait before requesting another verification code.",
+                    otpReservation.retryAfterSeconds()
+            );
+        }
+        if (otpReservation.status() == OtpRateLimitService.Status.HOURLY_LIMIT) {
+            throw new RateLimitExceededException(
+                    "Too many email-change verification requests. Please try again later.",
+                    otpReservation.retryAfterSeconds()
+            );
         }
 
-        owner.setName(
-                request.getName().trim()
-        );
+        String otp = otpCryptoService.generateOtp();
+        String otpHash = otpCryptoService.createEncodedChallengeHash(
+                OtpPurpose.EMAIL_CHANGE, owner.getId(), newEmail, otp);
 
-        owner.setPhone(
-                request.getPhone().trim()
+        // Keep existing verified email and active session intact until pendingEmail is verified.
+        // Bind initiation atomically to the exact password hash, tokenVersion, email, and active state
+        // verified above so concurrent reset/change/revocation/deactivation cannot be bypassed.
+        Owner updated = mongoTemplate.findAndModify(
+                activeOwnerAuthorizationGuard(owner),
+                new Update()
+                        .set("name", trimmedName)
+                        .set("phone", trimmedPhone)
+                        .set("whatsappNumber", trimmedWhatsapp)
+                        .set("pendingEmail", newEmail)
+                        .set("emailChangeOtpHash", otpHash)
+                        .set("emailChangeOtpExpiry", now + OTP_VALID_MILLIS)
+                        .set("emailChangeOtpAttempts", 0),
+                FindAndModifyOptions.options().returnNew(true),
+                Owner.class
         );
-        owner.setWhatsappNumber(
-                request.getWhatsappNumber() == null
-                        ? null
-                        : request.getWhatsappNumber().trim()
-        );
-
-        ownerRepository.save(owner);
-
-        if (emailChanged) {
-            return "Profile updated. Please verify your new email address and log in again.";
+        if (updated == null) {
+            throw new ConflictException("Your account state changed. Please log in again.");
         }
-        return "Profile updated successfully";
+
+        sendOtpEmailOrThrow("email-change", () -> emailService.sendRegistrationOtpEmail(newEmail, otp));
+        return "Verification code sent to your new email address. Your current email stays active until verified.";
+    }
+
+    @org.springframework.cache.annotation.CacheEvict(
+            value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+            allEntries = true
+    )
+    public String verifyEmailChange(VerifyEmailChangeRequest request) {
+        Owner owner = getLoggedInOwner();
+        requireOtpInfrastructure();
+
+        String pendingEmail = owner.getPendingEmail();
+        String storedHash = owner.getEmailChangeOtpHash();
+        Long expiry = owner.getEmailChangeOtpExpiry();
+        if (pendingEmail == null || pendingEmail.isBlank()
+                || storedHash == null || storedHash.isBlank() || expiry == null
+                || !otpCryptoService.isValidStoredChallengeFormat(storedHash)) {
+            return GENERIC_EMAIL_CHANGE_FAIL_MESSAGE;
+        }
+        String normalizedPendingEmail = normalizeEmail(pendingEmail);
+        String otp = request.getOtp() == null ? "" : request.getOtp().trim();
+
+        long now = System.currentTimeMillis();
+        Criteria pendingMatch = Criteria.where("pendingEmail").is(normalizedPendingEmail);
+        if (now > expiry) {
+            atomicInvalidateEmailChangeChallenge(owner.getId(), normalizedPendingEmail, storedHash, 0);
+            return GENERIC_EMAIL_CHANGE_FAIL_MESSAGE;
+        }
+        if (owner.getEmailChangeOtpAttempts() >= MAX_OTP_ATTEMPTS) {
+            atomicInvalidateEmailChangeChallenge(owner.getId(), normalizedPendingEmail, storedHash, MAX_OTP_ATTEMPTS);
+            return GENERIC_EMAIL_CHANGE_FAIL_MESSAGE;
+        }
+
+        if (!otpCryptoService.verifyStoredOtp(OtpPurpose.EMAIL_CHANGE, owner.getId(), normalizedPendingEmail, storedHash, otp)) {
+            atomicRecordFailedAttemptAndMaybeInvalidate(
+                    owner.getId(),
+                    "emailChangeOtpHash",
+                    storedHash,
+                    "emailChangeOtpExpiry",
+                    "emailChangeOtpAttempts",
+                    now,
+                    pendingMatch
+            );
+            return GENERIC_EMAIL_CHANGE_FAIL_MESSAGE;
+        }
+
+        // Recheck email uniqueness immediately before claiming the new email.
+        if (adminRepository.existsByEmailIgnoreCase(normalizedPendingEmail)) {
+            atomicInvalidateEmailChangeChallenge(owner.getId(), normalizedPendingEmail, storedHash, 0);
+            throw new ConflictException("Email address is already in use.");
+        }
+        Owner conflict = ownerRepository.findByEmailIgnoreCase(normalizedPendingEmail).orElse(null);
+        if (conflict != null && !conflict.getId().equals(owner.getId())) {
+            atomicInvalidateEmailChangeChallenge(owner.getId(), normalizedPendingEmail, storedHash, 0);
+            throw new ConflictException("Email address is already in use.");
+        }
+
+        Query consumeQuery = Query.query(new Criteria().andOperator(
+                Criteria.where("_id").is(owner.getId()),
+                Criteria.where("email").is(owner.getEmail()),
+                Criteria.where("emailVerified").is(true),
+                Criteria.where("active").is(true),
+                tokenVersionCriteria(owner.getTokenVersion()),
+                Criteria.where("pendingEmail").is(normalizedPendingEmail),
+                Criteria.where("emailChangeOtpHash").is(storedHash),
+                Criteria.where("emailChangeOtpExpiry").gt(now),
+                activeAttemptsCriteria("emailChangeOtpAttempts")
+        ));
+        Update consumeUpdate = new Update()
+                .set("email", normalizedPendingEmail)
+                .set("emailVerified", true)
+                .set("active", true)
+                .unset("pendingEmail")
+                .unset("emailChangeOtpHash")
+                .unset("emailChangeOtpExpiry")
+                .set("emailChangeOtpAttempts", 0)
+                .unset("resetOtpHash")
+                .unset("resetOtpExpiry")
+                .set("resetOtpAttempts", 0)
+                .inc("tokenVersion", 1L);
+
+        Owner updated;
+        try {
+            updated = mongoTemplate.findAndModify(
+                    consumeQuery,
+                    consumeUpdate,
+                    FindAndModifyOptions.options().returnNew(true),
+                    Owner.class
+            );
+        } catch (DuplicateKeyException ex) {
+            atomicInvalidateEmailChangeChallenge(owner.getId(), normalizedPendingEmail, storedHash, 0);
+            throw new ConflictException("Email address is already in use.");
+        }
+        if (updated == null) {
+            return GENERIC_EMAIL_CHANGE_FAIL_MESSAGE;
+        }
+
+        return EMAIL_CHANGE_VERIFIED_MESSAGE;
     }
 
     // =========================================================
@@ -662,7 +1053,7 @@ public class OwnerService {
         Owner owner =
                 getLoggedInOwner();
 
-        if (!passwordEncoder.matches(
+        if (owner.getPassword() == null || !passwordEncoder.matches(
                 request.getOldPassword(),
                 owner.getPassword()
         )) {
@@ -678,14 +1069,32 @@ public class OwnerService {
             return "New password must be different from the old password";
         }
         validatePassword(request.getNewPassword());
-        owner.setPassword(
-                passwordEncoder.encode(
-                        request.getNewPassword()
-                )
+        if (mongoTemplate == null) {
+            throw new IllegalStateException("Password update service is unavailable.");
+        }
+        String encodedPassword = passwordEncoder.encode(request.getNewPassword());
+        Owner updated = mongoTemplate.findAndModify(
+                activeOwnerAuthorizationGuard(owner),
+                new Update()
+                        .set("password", encodedPassword)
+                        .set("failedLoginAttempts", 0)
+                        .unset("lockedUntil")
+                        .unset("resetOtpHash")
+                        .unset("resetOtpExpiry")
+                        .set("resetOtpAttempts", 0)
+                        .unset("pendingEmail")
+                        .unset("emailChangeOtpHash")
+                        .unset("emailChangeOtpExpiry")
+                        .set("emailChangeOtpAttempts", 0)
+                        .inc("tokenVersion", 1L),
+                FindAndModifyOptions.options().returnNew(true),
+                Owner.class
         );
-        owner.setTokenVersion(owner.getTokenVersion() + 1);
-
-        ownerRepository.save(owner);
+        if (updated == null) {
+            throw new ConflictException("Password was updated by another request. Please try again.");
+        }
+        owner.setPassword(encodedPassword);
+        owner.setTokenVersion(updated.getTokenVersion());
 
         return "Password changed successfully";
     }
@@ -697,171 +1106,128 @@ public class OwnerService {
   public String forgotPassword(
         ForgotPasswordRequest request
 ) {
+    String email = normalizeEmail(request.getEmail());
+    requireOtpInfrastructure();
 
-    String email =
-            normalizeEmail(request.getEmail());
-
-    Owner owner =
-            ownerRepository.findByEmailIgnoreCase(email)
-                    .orElse(null);
-
+    Owner owner = ownerRepository.findByEmailIgnoreCase(email).orElse(null);
     if (owner == null) {
-
-        return "If an account exists with this email, a reset code has been sent.";
+        return GENERIC_FORGOT_PASSWORD_MESSAGE;
     }
 
-    long now =
-            System.currentTimeMillis();
-
-    // Cooldown check
-    if (owner.getLastOtpSentAt() != null
-            && now - owner.getLastOtpSentAt()
-            < OTP_COOLDOWN_MILLIS) {
-
-        return "Please wait before requesting another code.";
+    long now = System.currentTimeMillis();
+    OtpRateLimitService.ReservationResult reservation =
+            otpRateLimitService.reserveOtpIssuance(OtpPurpose.PASSWORD_RESET, email, now);
+    if (reservation.status() == OtpRateLimitService.Status.UNAVAILABLE) {
+        throw new IllegalStateException("Unable to process password reset request right now. Please try again in a moment.");
+    }
+    if (!reservation.isAllowed()) {
+        return GENERIC_FORGOT_PASSWORD_MESSAGE;
     }
 
-    // Reset hourly window
-    if (owner.getOtpWindowStart() == null
-            || now - owner.getOtpWindowStart()
-            >= OTP_WINDOW_MILLIS) {
+    String otp = otpCryptoService.generateOtp();
+    String otpHash = otpCryptoService.createEncodedChallengeHash(
+            OtpPurpose.PASSWORD_RESET, owner.getId(), email, otp);
 
-        owner.setOtpWindowStart(now);
-        owner.setOtpRequestCount(0);
+    Owner updated = mongoTemplate.findAndModify(
+            Query.query(Criteria.where("_id").is(owner.getId())),
+            new Update()
+                    .set("resetOtpHash", otpHash)
+                    .set("resetOtpExpiry", now + OTP_VALID_MILLIS)
+                    .set("resetOtpAttempts", 0),
+            FindAndModifyOptions.options().returnNew(true),
+            Owner.class
+    );
+    if (updated == null) {
+        return GENERIC_FORGOT_PASSWORD_MESSAGE;
     }
 
-    // Hourly limit
-    if (owner.getOtpRequestCount()
-            >= OTP_MAX_PER_HOUR) {
+    sendOtpEmailSafely("password-reset", () -> emailService.sendOtpEmail(email, otp));
+    return GENERIC_FORGOT_PASSWORD_MESSAGE;
+}
 
-        return "Too many reset requests. Please try again later.";
-    }
-
-    String otp =
-            generateOtp();
-
-    String otpHash =
-            hashOtp(otp);
-
-    try {
-
-        logger.info(
-                "Attempting to send OTP email to {}",
-                email
-        );
-
-        // Send email first
-        emailService.sendOtpEmail(
-                email,
-                otp
-        );
-
-        logger.info(
-                "OTP email sent successfully to {}",
-                email
-        );
-
-        // Save OTP only after successful email sending
-        owner.setResetOtpHash(otpHash);
-        owner.setResetOtpExpiry(
-                now + OTP_VALID_MILLIS
-        );
-        owner.setResetOtpAttempts(0);
-        owner.setLastOtpSentAt(now);
-        owner.setOtpRequestCount(
-                owner.getOtpRequestCount() + 1
-        );
-
-        ownerRepository.save(owner);
-
-        logger.info(
-                "OTP hash saved successfully in database for {}",
-                email
-        );
-
-    } catch (Exception ex) {
-
-        logger.error(
-                "OTP process failed for owner {}. Error: {}",
-                email,
-                ex.getMessage(),
-                ex
-        );
-
-        throw new IllegalStateException(
-                "Unable to send OTP email. Please try again in a moment.",
-                ex
-        );
-    }
-
-    return "If an account exists with this email, a reset code has been sent.";
-}// =========================================================
+    // =========================================================
     // RESET PASSWORD
     // =========================================================
 
     public String resetPassword(
             ResetPasswordRequest request
     ) {
-
-        String email =
-                normalizeEmail(request.getEmail());
-
-        Owner owner =
-                ownerRepository.findByEmailIgnoreCase(email).orElse(null);
-
-        if (owner == null) {
-            return "Invalid password reset request.";
-        }
-
-        if (owner.getResetOtpHash() == null) {
-            return "Invalid password reset request.";
-        }
-
-        if (owner.getResetOtpExpiry() == null
-                || System.currentTimeMillis()
-                > owner.getResetOtpExpiry()) {
-            return "Reset code expired. Please request a new one.";
-        }
-
-        if (owner.getResetOtpAttempts() >= 5) {
-            return "Too many incorrect attempts. Please request a new code.";
-        }
-
-        String submittedOtp =
-                request.getOtp() == null
-                        ? ""
-                        : request.getOtp().trim();
-
-        String submittedOtpHash =
-                hashOtp(submittedOtp);
-
-        boolean otpMatches =
-                owner.getResetOtpHash().equals(submittedOtpHash);
-
-        if (!otpMatches) {
-            owner.setResetOtpAttempts(owner.getResetOtpAttempts() + 1);
-            ownerRepository.save(owner);
-            return "Incorrect reset code.";
-        }
+        String email = normalizeEmail(request.getEmail());
+        String submittedOtp = request.getOtp() == null ? "" : request.getOtp().trim();
         validatePassword(request.getNewPassword());
+        requireOtpInfrastructure();
 
-        owner.setPassword(
-                passwordEncoder.encode(
-                        request.getNewPassword()
-                )
+        Owner owner = ownerRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (owner == null) {
+            return GENERIC_RESET_FAIL_MESSAGE;
+        }
+
+        String storedHash = owner.getResetOtpHash();
+        Long expiry = owner.getResetOtpExpiry();
+        if (storedHash == null || storedHash.isBlank() || expiry == null
+                || !otpCryptoService.isValidStoredChallengeFormat(storedHash)) {
+            return GENERIC_RESET_FAIL_MESSAGE;
+        }
+
+        long now = System.currentTimeMillis();
+        if (now > expiry) {
+            atomicInvalidateChallenge(owner.getId(), "resetOtpHash", storedHash,
+                    "resetOtpExpiry", "resetOtpAttempts", 0, null);
+            return GENERIC_RESET_FAIL_MESSAGE;
+        }
+
+        if (owner.getResetOtpAttempts() >= MAX_OTP_ATTEMPTS) {
+            atomicInvalidateChallenge(owner.getId(), "resetOtpHash", storedHash,
+                    "resetOtpExpiry", "resetOtpAttempts", MAX_OTP_ATTEMPTS, null);
+            return GENERIC_RESET_FAIL_MESSAGE;
+        }
+
+        if (!otpCryptoService.verifyStoredOtp(OtpPurpose.PASSWORD_RESET, owner.getId(), email, storedHash, submittedOtp)) {
+            atomicRecordFailedAttemptAndMaybeInvalidate(
+                    owner.getId(),
+                    "resetOtpHash",
+                    storedHash,
+                    "resetOtpExpiry",
+                    "resetOtpAttempts",
+                    now,
+                    null
+            );
+            return GENERIC_RESET_FAIL_MESSAGE;
+        }
+
+        Query consumeQuery = Query.query(new Criteria().andOperator(
+                Criteria.where("_id").is(owner.getId()),
+                Criteria.where("resetOtpHash").is(storedHash),
+                Criteria.where("resetOtpExpiry").gt(now),
+                activeAttemptsCriteria("resetOtpAttempts")
+        ));
+        Update consumeUpdate = new Update()
+                .set("password", passwordEncoder.encode(request.getNewPassword()))
+                .unset("resetOtpHash")
+                .unset("resetOtpExpiry")
+                .set("resetOtpAttempts", 0)
+                .unset("pendingEmail")
+                .unset("emailChangeOtpHash")
+                .unset("emailChangeOtpExpiry")
+                .set("emailChangeOtpAttempts", 0)
+                .unset("registrationOtpHash")
+                .unset("registrationOtpExpiry")
+                .set("registrationOtpAttempts", 0)
+                .set("failedLoginAttempts", 0)
+                .unset("lockedUntil")
+                .inc("tokenVersion", 1L);
+
+        Owner updated = mongoTemplate.findAndModify(
+                consumeQuery,
+                consumeUpdate,
+                FindAndModifyOptions.options().returnNew(true),
+                Owner.class
         );
+        if (updated == null) {
+            return GENERIC_RESET_FAIL_MESSAGE;
+        }
 
-        owner.setResetOtpHash(null);
-        owner.setResetOtpExpiry(null);
-        owner.setResetOtpAttempts(0);
-
-        owner.setFailedLoginAttempts(0);
-        owner.setLockedUntil(null);
-        owner.setTokenVersion(owner.getTokenVersion() + 1);
-
-        ownerRepository.save(owner);
-        logger.info("Password reset successfully for owner: {}", email);
-
+        logger.info("Password reset completed for owner id {}", owner.getId());
         return "Password reset successfully.";
     }
 
@@ -879,6 +1245,9 @@ public class OwnerService {
 
         Owner owner =
                 getLoggedInOwner();
+        if (mongoTemplate == null) {
+            throw new IllegalStateException("Profile image persistence is unavailable.");
+        }
 
         // Upload new image first
         Map<String, String> uploadedImage =
@@ -886,36 +1255,40 @@ public class OwnerService {
                         image
                 );
 
-        String oldPublicId =
-                owner.getProfileImagePublicId();
+        String newUrl = uploadedImage.get("url");
+        String newPublicId = uploadedImage.get("publicId");
+        if (newUrl == null || newUrl.isBlank() || newPublicId == null || newPublicId.isBlank()) {
+            throw new IllegalStateException("Profile image upload failed. Please try again.");
+        }
 
-        owner.setProfileImageUrl(
-                uploadedImage.get("url")
-        );
+        Owner previous;
+        try {
+            previous = mongoTemplate.findAndModify(
+                    activeOwnerAuthorizationGuard(owner),
+                    new Update()
+                            .set("profileImageUrl", newUrl)
+                            .set("profileImagePublicId", newPublicId),
+                    FindAndModifyOptions.options().returnNew(false),
+                    Owner.class
+            );
+        } catch (RuntimeException persistenceEx) {
+            logger.error("Profile image persistence outcome is ambiguous for owner {} ({}); preserving uploaded asset",
+                    owner.getId(), persistenceEx.getClass().getSimpleName());
+            throw new IllegalStateException("Unable to save profile image. Please try again.");
+        }
+        if (previous == null) {
+            throw new ConflictException("Your account state changed. Please log in again.");
+        }
 
-        owner.setProfileImagePublicId(
-                uploadedImage.get("publicId")
-        );
-
-        ownerRepository.save(owner);
-
-        // Delete old image only after successful new upload
-        if (oldPublicId != null
-                && !oldPublicId.isBlank()) {
-
+        String oldPublicId = previous.getProfileImagePublicId();
+        // Delete old image only after confirmed atomic replacement.
+        if (oldPublicId != null && !oldPublicId.isBlank() && !oldPublicId.equals(newPublicId)) {
             try {
-
-                cloudinaryService.deleteImage(
-                        oldPublicId
-                );
-
+                cloudinaryService.deleteImage(oldPublicId);
             } catch (Exception ex) {
-
-    logger.warn(
-            "Old profile image could not be deleted",
-            ex
-    );
-}
+                logger.warn("Old profile image could not be deleted for owner {} ({})",
+                        owner.getId(), ex.getClass().getSimpleName());
+            }
         }
 
         return "Profile image uploaded successfully.";
@@ -930,6 +1303,9 @@ public class OwnerService {
 
         Owner owner =
                 getLoggedInOwner();
+        if (mongoTemplate == null) {
+            throw new IllegalStateException("Profile image persistence is unavailable.");
+        }
 
         String publicId =
                 owner.getProfileImagePublicId();
@@ -940,51 +1316,187 @@ public class OwnerService {
             return "Profile image not found.";
         }
 
-        cloudinaryService.deleteImage(
-                publicId
+        // Remove the DB reference atomically first so ambiguous/failed DB writes never delete live media.
+        Owner previous = mongoTemplate.findAndModify(
+                Query.query(new Criteria().andOperator(
+                        Criteria.where("_id").is(owner.getId()),
+                        Criteria.where("email").is(owner.getEmail()),
+                        Criteria.where("password").is(owner.getPassword()),
+                        Criteria.where("emailVerified").is(true),
+                        Criteria.where("active").is(true),
+                        tokenVersionCriteria(owner.getTokenVersion()),
+                        Criteria.where("profileImagePublicId").is(publicId)
+                )),
+                new Update()
+                        .unset("profileImageUrl")
+                        .unset("profileImagePublicId"),
+                FindAndModifyOptions.options().returnNew(false),
+                Owner.class
         );
+        if (previous == null) {
+            return "Profile image not found.";
+        }
 
-        owner.setProfileImageUrl(null);
-        owner.setProfileImagePublicId(null);
-
-        ownerRepository.save(owner);
+        try {
+            cloudinaryService.deleteImage(publicId);
+        } catch (Exception ex) {
+            logger.warn("Deleted profile image cleanup failed for owner {} ({})",
+                    owner.getId(), ex.getClass().getSimpleName());
+        }
 
         return "Profile image deleted successfully.";
     }
 
     // =========================================================
-    // OTP GENERATOR
+    // OTP ATOMICITY & HELPERS
     // =========================================================
 
-    private String generateOtp() {
-
-        SecureRandom random =
-                new SecureRandom();
-
-        int otp =
-                100000
-                        + random.nextInt(900000);
-
-        return String.valueOf(otp);
+    private void requireOtpInfrastructure() {
+        if (mongoTemplate == null || otpCryptoService == null || otpRateLimitService == null) {
+            throw new IllegalStateException("OTP security service is unavailable.");
+        }
     }
 
-    private String hashOtp(String otp) {
-    try {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+    private boolean sendOtpEmailSafely(String purposeLabel, Runnable emailSender) {
+        try {
+            emailSender.run();
+            return true;
+        } catch (RuntimeException ex) {
+            logger.error("OTP email delivery failed for purpose {} ({})", purposeLabel, ex.getClass().getSimpleName());
+            return false;
+        }
+    }
 
-        byte[] hash = digest.digest(
-                otp.getBytes(StandardCharsets.UTF_8)
-        );
+    private void sendOtpEmailOrThrow(String purposeLabel, Runnable emailSender) {
+        if (!sendOtpEmailSafely(purposeLabel, emailSender)) {
+            throw new IllegalStateException("Unable to send verification OTP email. Please try again in a moment.");
+        }
+    }
 
-        return HexFormat.of().formatHex(hash);
+    private static Criteria tokenVersionCriteria(long expectedVersion) {
+        if (expectedVersion == 0L) {
+            return new Criteria().orOperator(
+                    Criteria.where("tokenVersion").is(0L),
+                    Criteria.where("tokenVersion").is(null)
+            );
+        }
+        return Criteria.where("tokenVersion").is(expectedVersion);
+    }
 
-    } catch (NoSuchAlgorithmException e) {
-        throw new IllegalStateException(
-                "SHA-256 algorithm is not available",
-                e
+    private static Query activeOwnerAuthorizationGuard(Owner owner) {
+        return Query.query(new Criteria().andOperator(
+                Criteria.where("_id").is(owner.getId()),
+                Criteria.where("email").is(owner.getEmail()),
+                Criteria.where("password").is(owner.getPassword()),
+                Criteria.where("emailVerified").is(true),
+                Criteria.where("active").is(true),
+                tokenVersionCriteria(owner.getTokenVersion())
+        ));
+    }
+
+    private static Criteria activeAttemptsCriteria(String attemptsField) {
+        return new Criteria().orOperator(
+                Criteria.where(attemptsField).lt(MAX_OTP_ATTEMPTS),
+                Criteria.where(attemptsField).is(null)
         );
     }
-}
+
+    private void atomicInvalidateChallenge(
+            String ownerId,
+            String hashField,
+            String expectedHash,
+            String expiryField,
+            String attemptsField,
+            int finalAttempts,
+            Criteria extraCriteria
+    ) {
+        List<Criteria> conditions = new java.util.ArrayList<>();
+        conditions.add(Criteria.where("_id").is(ownerId));
+        conditions.add(Criteria.where(hashField).is(expectedHash));
+        if (extraCriteria != null) {
+            conditions.add(extraCriteria);
+        }
+        mongoTemplate.findAndModify(
+                Query.query(new Criteria().andOperator(conditions.toArray(new Criteria[0]))),
+                new Update().unset(hashField).unset(expiryField).set(attemptsField, finalAttempts),
+                FindAndModifyOptions.options().returnNew(false),
+                Owner.class
+        );
+    }
+
+    private void atomicInvalidateEmailChangeChallenge(
+            String ownerId,
+            String pendingEmail,
+            String expectedHash,
+            int finalAttempts
+    ) {
+        mongoTemplate.findAndModify(
+                Query.query(new Criteria().andOperator(
+                        Criteria.where("_id").is(ownerId),
+                        Criteria.where("pendingEmail").is(pendingEmail),
+                        Criteria.where("emailChangeOtpHash").is(expectedHash)
+                )),
+                new Update()
+                        .unset("pendingEmail")
+                        .unset("emailChangeOtpHash")
+                        .unset("emailChangeOtpExpiry")
+                        .set("emailChangeOtpAttempts", finalAttempts),
+                FindAndModifyOptions.options().returnNew(false),
+                Owner.class
+        );
+    }
+
+    private void atomicRecordFailedAttemptAndMaybeInvalidate(
+            String ownerId,
+            String hashField,
+            String expectedHash,
+            String expiryField,
+            String attemptsField,
+            long nowMillis,
+            Criteria extraCriteria
+    ) {
+        MongoCollection<Document> owners = mongoTemplate.getCollection("owners");
+        Object idQueryValue = ObjectId.isValid(ownerId) ? new ObjectId(ownerId) : ownerId;
+        Document filter = new Document("_id", idQueryValue)
+                .append(hashField, expectedHash)
+                .append(expiryField, new Document("$gt", nowMillis))
+                .append("$or", List.of(
+                        new Document(attemptsField, new Document("$lt", MAX_OTP_ATTEMPTS)),
+                        new Document(attemptsField, null)
+                ));
+        if (extraCriteria != null) {
+            filter.putAll(extraCriteria.getCriteriaObject());
+        }
+
+        // Aggregation-pipeline increment handles legacy missing/null attempt counts atomically.
+        List<Document> pipeline = List.of(
+                new Document("$set", new Document(
+                        attemptsField,
+                        new Document("$add", List.of(new Document("$ifNull", List.of("$" + attemptsField, 0)), 1))
+                ))
+        );
+
+        Document updated = owners.findOneAndUpdate(
+                filter,
+                pipeline,
+                new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER)
+        );
+        if (updated == null) {
+            return;
+        }
+        Number count = updated.get(attemptsField, Number.class);
+        if (count != null && count.intValue() >= MAX_OTP_ATTEMPTS) {
+            if ("emailChangeOtpHash".equals(hashField) && extraCriteria != null) {
+                Object pendingVal = extraCriteria.getCriteriaObject().get("pendingEmail");
+                if (pendingVal instanceof String pendingEmailStr) {
+                    atomicInvalidateEmailChangeChallenge(ownerId, pendingEmailStr, expectedHash, count.intValue());
+                    return;
+                }
+            }
+            atomicInvalidateChallenge(ownerId, hashField, expectedHash, expiryField, attemptsField,
+                    count.intValue(), extraCriteria);
+        }
+    }
 
     // =========================================================
     // EMAIL NORMALIZATION

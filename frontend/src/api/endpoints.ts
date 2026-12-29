@@ -28,6 +28,8 @@ export const BACKEND_ENDPOINTS = {
 
     PROFILE: "/api/owners/profile",
 
+    VERIFY_EMAIL_CHANGE: "/api/owners/verify-email-change",
+
     CHANGE_PASSWORD: "/api/owners/change-password",
 
     FORGOT_PASSWORD: "/api/owners/forgot-password",

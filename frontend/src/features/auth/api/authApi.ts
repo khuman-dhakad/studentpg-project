@@ -71,6 +71,13 @@ export interface MessageResponse {
 }
 
 
+export interface RegistrationResponse extends MessageResponse {
+
+  challengeId?: string;
+
+}
+
+
 export interface SessionUser {
 
   email: string;
@@ -95,6 +102,7 @@ export interface SessionProfile {
   profileImageUrl?: string;
   verificationStatus?: 'NOT_VERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
   verificationRejectionReason?: string | null;
+  pendingEmail?: string | null;
 
 }
 
@@ -174,7 +182,7 @@ export const authApi =
 
           builder.mutation<
 
-            MessageResponse,
+            RegistrationResponse,
 
             Record<string, unknown>
 
@@ -201,7 +209,7 @@ export const authApi =
 
             MessageResponse,
 
-            Record<string, unknown>
+            { email: string; challengeId: string; otp: string; password: string }
 
           >({
 
@@ -226,7 +234,7 @@ export const authApi =
 
             MessageResponse,
 
-            { email: string }
+            { email: string; challengeId: string }
 
           >({
 

@@ -240,33 +240,15 @@ public class JwtAuthenticationFilter
 
 
             if (!valid) {
+                String userId = (userDetails instanceof com.studentpg.security.userdetails.StudentPgUserDetails sp)
+                        ? sp.getId()
+                        : "unknown";
+                logger.warn("Invalid JWT token for {} {} (userId: {})",
+                        request.getMethod(), request.getRequestURI(), userId);
 
-
-                logger.warn(
-
-                        "Invalid JWT token for user: {}",
-
-                        email
-
-                );
-
-
-                SecurityContextHolder
-
-                        .clearContext();
-
-
-                filterChain.doFilter(
-
-                        request,
-
-                        response
-
-                );
-
-
+                SecurityContextHolder.clearContext();
+                filterChain.doFilter(request, response);
                 return;
-
             }
             Authentication currentAuthentication =
                     SecurityContextHolder
@@ -293,27 +275,15 @@ public class JwtAuthenticationFilter
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             }
 
+            String userId = (userDetails instanceof com.studentpg.security.userdetails.StudentPgUserDetails sp)
+                    ? sp.getId()
+                    : "unknown";
+            logger.debug("JWT authentication successful for {} {} (userId: {})",
+                    request.getMethod(), request.getRequestURI(), userId);
 
-            logger.debug(
-
-                    "JWT authentication successful for: {}",
-
-                    email
-
-            );
-
-
-        }
-
-        catch (Exception exception) {
-
-
-            logger.warn(
-        "JWT authentication failed",
-        exception
-);
-
-
+        } catch (Exception exception) {
+            logger.warn("JWT authentication failed for {} {} ({})",
+                    request.getMethod(), request.getRequestURI(), exception.getClass().getSimpleName());
             SecurityContextHolder.clearContext();
         }  
         filterChain.doFilter(request, response);  

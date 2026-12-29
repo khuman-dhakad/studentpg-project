@@ -89,7 +89,21 @@ public class Owner {
     @JsonIgnore
     private Long registrationOtpExpiry;
     @JsonIgnore
+    private int registrationOtpAttempts = 0;
+    @JsonIgnore
     private int resetOtpAttempts = 0;
+
+    /*
+     * Pending email change challenge (existing email remains active until verified)
+     */
+    @JsonIgnore
+    private String pendingEmail;
+    @JsonIgnore
+    private String emailChangeOtpHash;
+    @JsonIgnore
+    private Long emailChangeOtpExpiry;
+    @JsonIgnore
+    private int emailChangeOtpAttempts = 0;
 
     /*
      * Login attack protection
@@ -260,6 +274,46 @@ public void setActive(boolean active) {
 
     public void setRegistrationOtpExpiry(Long registrationOtpExpiry) {
         this.registrationOtpExpiry = registrationOtpExpiry;
+    }
+
+    public int getRegistrationOtpAttempts() {
+        return registrationOtpAttempts;
+    }
+
+    public void setRegistrationOtpAttempts(int registrationOtpAttempts) {
+        this.registrationOtpAttempts = registrationOtpAttempts;
+    }
+
+    public String getPendingEmail() {
+        return pendingEmail;
+    }
+
+    public void setPendingEmail(String pendingEmail) {
+        this.pendingEmail = pendingEmail;
+    }
+
+    public String getEmailChangeOtpHash() {
+        return emailChangeOtpHash;
+    }
+
+    public void setEmailChangeOtpHash(String emailChangeOtpHash) {
+        this.emailChangeOtpHash = emailChangeOtpHash;
+    }
+
+    public Long getEmailChangeOtpExpiry() {
+        return emailChangeOtpExpiry;
+    }
+
+    public void setEmailChangeOtpExpiry(Long emailChangeOtpExpiry) {
+        this.emailChangeOtpExpiry = emailChangeOtpExpiry;
+    }
+
+    public int getEmailChangeOtpAttempts() {
+        return emailChangeOtpAttempts;
+    }
+
+    public void setEmailChangeOtpAttempts(int emailChangeOtpAttempts) {
+        this.emailChangeOtpAttempts = emailChangeOtpAttempts;
     }
 
     public int getResetOtpAttempts() {

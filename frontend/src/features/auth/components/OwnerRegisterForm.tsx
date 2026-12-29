@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 
 const PENDING_EMAIL_STORAGE_KEY = 'studentpg_pending_reg_email';
+const PENDING_CHALLENGE_STORAGE_KEY = 'studentpg_pending_reg_challenge_id';
 
 export function OwnerRegisterForm() {
   const router = useRouter();
@@ -41,6 +42,9 @@ export function OwnerRegisterForm() {
   const [showPass, setShowPass] = useState(false);
   const [showOtpStep, setShowOtpStep] = useState(false);
   const [otp, setOtp] = useState('');
+  const [challengeId, setChallengeId] = useState('');
+  // Password stays strictly in component memory — never written to sessionStorage or localStorage.
+  const [verificationPassword, setVerificationPassword] = useState('');
   const [registeredEmail, setRegisteredEmail] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [modalType, setModalType] = useState<'privacy' | 'terms' | null>(null);
@@ -63,13 +67,15 @@ export function OwnerRegisterForm() {
     },
   });
 
-  // Refresh Recovery: restore pending verification step if user reloads during OTP verification
+  // Refresh Recovery: restore only email + opaque challengeId (never password).
   useEffect(() => {
     if (typeof window !== 'undefined') {
       try {
         const savedEmail = sessionStorage.getItem(PENDING_EMAIL_STORAGE_KEY);
-        if (savedEmail && savedEmail.includes('@')) {
+        const savedChallenge = sessionStorage.getItem(PENDING_CHALLENGE_STORAGE_KEY);
+        if (savedEmail && savedEmail.includes('@') && savedChallenge && /^[0-9a-f]{32}$/.test(savedChallenge)) {
           setRegisteredEmail(savedEmail.trim().toLowerCase());
+          setChallengeId(savedChallenge);
           setShowOtpStep(true);
         }
       } catch {
@@ -161,10 +167,19 @@ export function OwnerRegisterForm() {
         return;
       }
 
+      const nextChallengeId = typeof response?.challengeId === 'string' ? response.challengeId.trim() : '';
+      if (!/^[0-9a-f]{32}$/.test(nextChallengeId)) {
+        setGlobalError('Unable to start verification. Please try again.');
+        return;
+      }
+
       setRegisteredEmail(normalizedEmail);
+      setChallengeId(nextChallengeId);
+      setVerificationPassword(data.password);
       if (typeof window !== 'undefined') {
         try {
           sessionStorage.setItem(PENDING_EMAIL_STORAGE_KEY, normalizedEmail);
+          sessionStorage.setItem(PENDING_CHALLENGE_STORAGE_KEY, nextChallengeId);
         } catch {
           // Ignore storage quota
         }
@@ -173,7 +188,7 @@ export function OwnerRegisterForm() {
       setOtp('');
       setShowOtpStep(true);
       setGlobalError(null);
-      setSuccessMessage('Verification code sent to your email.');
+      setSuccessMessage(response?.message || 'If this email is eligible, a verification code has been sent.');
     } catch (error: unknown) {
       console.error('OWNER REGISTRATION ERROR:', error);
       const message = extractErrorMessage(error);
@@ -182,7 +197,7 @@ export function OwnerRegisterForm() {
   };
 
   const handleVerifyOtp = async () => {
-    if (!registeredEmail) {
+    if (!registeredEmail || !/^[0-9a-f]{32}$/.test(challengeId)) {
       setGlobalError('Please complete the registration form first.');
       return;
     }
@@ -193,13 +208,20 @@ export function OwnerRegisterForm() {
       return;
     }
 
+    if (!verificationPassword || verificationPassword.length < 8) {
+      setGlobalError('Enter the password you chose during registration (at least 8 characters).');
+      return;
+    }
+
     setGlobalError(null);
     setSuccessMessage(null);
 
     try {
       const response = await verifyOwnerRegistration({
         email: registeredEmail,
+        challengeId,
         otp: trimmedOtp,
+        password: verificationPassword,
       }).unwrap();
 
       if (response?.success === false) {
@@ -210,11 +232,14 @@ export function OwnerRegisterForm() {
       if (typeof window !== 'undefined') {
         try {
           sessionStorage.removeItem(PENDING_EMAIL_STORAGE_KEY);
+          sessionStorage.removeItem(PENDING_CHALLENGE_STORAGE_KEY);
         } catch {
           // Ignore
         }
       }
 
+      setVerificationPassword('');
+      setChallengeId('');
       setGlobalError(null);
       dispatch(baseApi.util.invalidateTags([CACHE_TAGS.SESSION]));
       router.replace(ROUTES.OWNER.DASHBOARD);
@@ -226,8 +251,8 @@ export function OwnerRegisterForm() {
   };
 
   const handleResendOtp = async () => {
-    if (!registeredEmail) {
-      setGlobalError('Registration email not found. Please register again.');
+    if (!registeredEmail || !/^[0-9a-f]{32}$/.test(challengeId)) {
+      setGlobalError('Registration session not found. Please register again.');
       return;
     }
 
@@ -235,13 +260,18 @@ export function OwnerRegisterForm() {
     setSuccessMessage(null);
 
     try {
-      const response = await resendRegistrationOtp({ email: registeredEmail }).unwrap();
+      const response = await resendRegistrationOtp({
+        email: registeredEmail,
+        challengeId,
+      }).unwrap();
       if (response?.success === false) {
         setGlobalError(response.message || 'Unable to resend verification code.');
         return;
       }
 
-      setSuccessMessage('A fresh verification code has been sent to your email.');
+      setSuccessMessage(
+        response?.message || 'If an unverified account exists with this email, a new verification code has been sent.'
+      );
       setOtp('');
     } catch (error: unknown) {
       setGlobalError(extractErrorMessage(error));
@@ -252,12 +282,15 @@ export function OwnerRegisterForm() {
     if (typeof window !== 'undefined') {
       try {
         sessionStorage.removeItem(PENDING_EMAIL_STORAGE_KEY);
+        sessionStorage.removeItem(PENDING_CHALLENGE_STORAGE_KEY);
       } catch {
         // Ignore
       }
     }
     setShowOtpStep(false);
     setOtp('');
+    setChallengeId('');
+    setVerificationPassword('');
     setGlobalError(null);
     setSuccessMessage(null);
   };
@@ -292,7 +325,7 @@ export function OwnerRegisterForm() {
 
         {showOtpStep && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-semibold text-emerald-800">
-            Verification code sent to <span className="font-black">{registeredEmail}</span>. Enter the 6-digit OTP to activate your host account.
+            If <span className="font-black break-all">{registeredEmail}</span> is eligible, enter the 6-digit verification code from your inbox below to complete your host account verification.
           </div>
         )}
 
@@ -506,6 +539,21 @@ export function OwnerRegisterForm() {
                 value={otp}
                 onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="123456"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-2.5 text-xs font-semibold text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/10 placeholder:text-slate-400"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="verify-reg-password" className="mb-1.5 block text-xs font-black text-slate-700 tracking-wide">
+                Confirm Your Registration Password
+              </label>
+              <input
+                id="verify-reg-password"
+                type="password"
+                autoComplete="current-password"
+                value={verificationPassword}
+                onChange={(event) => setVerificationPassword(event.target.value)}
+                placeholder="Enter the password you chose"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-2.5 text-xs font-semibold text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/10 placeholder:text-slate-400"
               />
             </div>

@@ -1,17 +1,24 @@
 package com.studentpg.modules.owner.service;
 
+import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.FindOneAndUpdateOptions;
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import com.studentpg.infrastructure.email.EmailService;
 import com.studentpg.modules.admin.repository.AdminRepository;
 import com.studentpg.modules.owner.dto.request.OwnerRegisterRequest;
 import com.studentpg.modules.owner.dto.request.OwnerRegisterVerifyRequest;
+import com.studentpg.modules.owner.dto.request.ResendRegistrationOtpRequest;
 import com.studentpg.modules.owner.dto.request.UpdateOwnerProfileRequest;
 import com.studentpg.modules.owner.entity.Owner;
+import com.studentpg.modules.owner.entity.PendingRegistration;
 import com.studentpg.modules.owner.repository.OwnerRepository;
 import com.studentpg.security.jwt.JwtService;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+import org.bson.Document;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,16 +26,20 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.mail.MailSendException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.client.RestClientException;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -36,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -59,7 +71,16 @@ class OwnerRegistrationAndOtpRegressionTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
-    @InjectMocks
+    @Mock
+    private MongoTemplate mongoTemplate;
+
+    @Mock
+    private OtpRateLimitService otpRateLimitService;
+
+    @Mock
+    private PlatformTransactionManager transactionManager;
+
+    private OtpCryptoService otpCryptoService;
     private OwnerService ownerService;
 
     private Validator validator;
@@ -67,6 +88,27 @@ class OwnerRegistrationAndOtpRegressionTest {
     @BeforeEach
     void setUp() {
         validator = Validation.buildDefaultValidatorFactory().getValidator();
+        otpCryptoService = new OtpCryptoService(
+                "unit-test-otp-hmac-secret-at-least-32-bytes-long-2026",
+                "unit-test-jwt-secret-distinct-at-least-64-bytes-long-2026"
+        );
+        ownerService = new OwnerService(
+                ownerRepository,
+                adminRepository,
+                jwtService,
+                cloudinaryService,
+                emailService,
+                passwordEncoder,
+                mongoTemplate,
+                otpCryptoService,
+                otpRateLimitService,
+                transactionManager
+        );
+        lenient().when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        lenient().when(otpRateLimitService.reserveOtpIssuance(any(), anyString(), anyLong()))
+                .thenReturn(new OtpRateLimitService.ReservationResult(OtpRateLimitService.Status.ALLOWED, 0L));
+        lenient().when(otpRateLimitService.reserveEmailChangePasswordCheck(anyString(), anyLong()))
+                .thenReturn(new OtpRateLimitService.ReservationResult(OtpRateLimitService.Status.ALLOWED, 0L));
     }
 
     @Nested
@@ -135,20 +177,19 @@ class OwnerRegistrationAndOtpRegressionTest {
         }
 
         @Test
-        @DisplayName("Duplicate email rejection when already verified")
+        @DisplayName("Duplicate verified email returns uniform anti-enumeration message without saving or sending email")
         void duplicateVerifiedEmailThrowsException() {
-            Owner existing = new Owner();
-            existing.setEmail("verified@example.com");
-            existing.setEmailVerified(true);
-            when(ownerRepository.findByEmailIgnoreCase("verified@example.com")).thenReturn(Optional.of(existing));
+            when(ownerRepository.existsByEmailIgnoreCase("verified@example.com")).thenReturn(true);
 
             OwnerRegisterRequest request = new OwnerRegisterRequest(
                     "John Doe", "verified@example.com", "Password123", "9876543210", ""
             );
 
-            assertThatThrownBy(() -> ownerService.registerOwner(request))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessage("Email already exists");
+            OwnerService.RegistrationResult result = ownerService.registerOwnerWithChallenge(request);
+            assertThat(result.message()).isEqualTo(OwnerService.GENERIC_REGISTER_MESSAGE);
+            assertThat(result.challengeId()).matches("^[0-9a-f]{32}$");
+            verify(emailService, never()).sendRegistrationOtpEmail(anyString(), anyString(), any());
+            verify(mongoTemplate, never()).insert(any(PendingRegistration.class));
         }
     }
 
@@ -156,67 +197,75 @@ class OwnerRegistrationAndOtpRegressionTest {
     @DisplayName("Fix B & SPG-QA-002: Resend Registration OTP")
     class ResendOtpTests {
 
+        private final String challengeId = "0123456789abcdef0123456789abcdef";
+
         @Test
-        @DisplayName("Resending OTP generates new code, updates expiry, and sends email")
+        @DisplayName("Resending OTP targets exact pending challenge, generates new HMAC challenge, and sends email")
         void resendOtpSuccess() {
-            Owner unverifiedOwner = new Owner();
-            unverifiedOwner.setEmail("pending@example.com");
-            unverifiedOwner.setEmailVerified(false);
-            unverifiedOwner.setRegistrationOtpHash("old_hash");
-            when(ownerRepository.findByEmailIgnoreCase("pending@example.com")).thenReturn(Optional.of(unverifiedOwner));
+            PendingRegistration pending = new PendingRegistration();
+            pending.setId(challengeId);
+            pending.setEmail("pending@example.com");
+            pending.setName("Sunrise PG");
+            pending.setPasswordHash("bcrypt-hash");
+            pending.setOtpHash("old_hash");
+            pending.setExpiresAt(java.time.Instant.now().plusSeconds(3600));
+            when(mongoTemplate.findOne(any(Query.class), eq(PendingRegistration.class))).thenReturn(pending);
+            when(mongoTemplate.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(PendingRegistration.class)))
+                    .thenReturn(pending);
 
-            String result = ownerService.resendRegistrationOtp("pending@example.com");
+            String result = ownerService.resendRegistrationOtp(new ResendRegistrationOtpRequest("pending@example.com", challengeId));
 
-            assertThat(result).contains("A new verification code has been sent");
-            verify(emailService).sendRegistrationOtpEmail(eq("pending@example.com"), anyString());
-            verify(ownerRepository).save(unverifiedOwner);
-            assertThat(unverifiedOwner.getRegistrationOtpHash()).isNotEqualTo("old_hash");
+            assertThat(result).isEqualTo(OwnerService.GENERIC_RESEND_MESSAGE);
+            verify(emailService).sendRegistrationOtpEmail(eq("pending@example.com"), anyString(), eq("Sunrise PG"));
+            ArgumentCaptor<Update> updateCaptor = ArgumentCaptor.forClass(Update.class);
+            verify(mongoTemplate).findAndModify(any(Query.class), updateCaptor.capture(), any(FindAndModifyOptions.class), eq(PendingRegistration.class));
+            String updateDoc = updateCaptor.getValue().getUpdateObject().toJson();
+            assertThat(updateDoc).contains("otpHash").contains("v2:").doesNotContain("old_hash");
         }
 
         @Test
-        @DisplayName("Rapid repeated resend attempts within 60s cooldown trigger rate-limit exception")
+        @DisplayName("Rapid repeated resend attempts within 60s cooldown return uniform message and send no email")
         void rapidResendViolatesCooldown() {
-            Owner unverifiedOwner = new Owner();
-            unverifiedOwner.setEmail("pending@example.com");
-            unverifiedOwner.setEmailVerified(false);
-            unverifiedOwner.setLastOtpSentAt(System.currentTimeMillis() - 20_000L); // 20 seconds ago
-            when(ownerRepository.findByEmailIgnoreCase("pending@example.com")).thenReturn(Optional.of(unverifiedOwner));
+            PendingRegistration pending = new PendingRegistration();
+            pending.setId(challengeId);
+            pending.setEmail("pending@example.com");
+            pending.setPasswordHash("bcrypt-hash");
+            pending.setExpiresAt(java.time.Instant.now().plusSeconds(3600));
+            when(mongoTemplate.findOne(any(Query.class), eq(PendingRegistration.class))).thenReturn(pending);
+            when(otpRateLimitService.reserveOtpIssuance(eq(OtpPurpose.REGISTRATION), eq("pending@example.com"), anyLong()))
+                    .thenReturn(new OtpRateLimitService.ReservationResult(OtpRateLimitService.Status.COOLDOWN, 40L));
 
-            assertThatThrownBy(() -> ownerService.resendRegistrationOtp("pending@example.com"))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("Please wait")
-                    .hasMessageContaining("second(s) before requesting another code");
-
-            verify(emailService, never()).sendRegistrationOtpEmail(anyString(), anyString());
+            String result = ownerService.resendRegistrationOtp(new ResendRegistrationOtpRequest("pending@example.com", challengeId));
+            assertThat(result).isEqualTo(OwnerService.GENERIC_RESEND_MESSAGE);
+            verify(emailService, never()).sendRegistrationOtpEmail(anyString(), anyString(), any());
+            verify(mongoTemplate, never()).findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(PendingRegistration.class));
         }
 
         @Test
-        @DisplayName("Exceeding hourly OTP limit triggers rate-limit exception")
+        @DisplayName("Exceeding rolling hourly OTP limit returns uniform message and sends no email")
         void exceedingHourlyLimitThrows() {
-            Owner unverifiedOwner = new Owner();
-            unverifiedOwner.setEmail("pending@example.com");
-            unverifiedOwner.setEmailVerified(false);
-            unverifiedOwner.setLastOtpSentAt(System.currentTimeMillis() - 70_000L); // past cooldown
-            unverifiedOwner.setOtpWindowStart(System.currentTimeMillis() - 100_000L);
-            unverifiedOwner.setOtpRequestCount(5); // reached limit of 5
-            when(ownerRepository.findByEmailIgnoreCase("pending@example.com")).thenReturn(Optional.of(unverifiedOwner));
+            PendingRegistration pending = new PendingRegistration();
+            pending.setId(challengeId);
+            pending.setEmail("pending@example.com");
+            pending.setPasswordHash("bcrypt-hash");
+            pending.setExpiresAt(java.time.Instant.now().plusSeconds(3600));
+            when(mongoTemplate.findOne(any(Query.class), eq(PendingRegistration.class))).thenReturn(pending);
+            when(otpRateLimitService.reserveOtpIssuance(eq(OtpPurpose.REGISTRATION), eq("pending@example.com"), anyLong()))
+                    .thenReturn(new OtpRateLimitService.ReservationResult(OtpRateLimitService.Status.HOURLY_LIMIT, 600L));
 
-            assertThatThrownBy(() -> ownerService.resendRegistrationOtp("pending@example.com"))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessage("Too many OTP requests. Please try again later.");
+            String result = ownerService.resendRegistrationOtp(new ResendRegistrationOtpRequest("pending@example.com", challengeId));
+            assertThat(result).isEqualTo(OwnerService.GENERIC_RESEND_MESSAGE);
+            verify(emailService, never()).sendRegistrationOtpEmail(anyString(), anyString(), any());
         }
 
         @Test
-        @DisplayName("Resend for already-verified owner is rejected")
+        @DisplayName("Resend for already-existing owner returns uniform anti-enumeration message without sending email")
         void resendForVerifiedOwnerFails() {
-            Owner verifiedOwner = new Owner();
-            verifiedOwner.setEmail("verified@example.com");
-            verifiedOwner.setEmailVerified(true);
-            when(ownerRepository.findByEmailIgnoreCase("verified@example.com")).thenReturn(Optional.of(verifiedOwner));
+            when(ownerRepository.existsByEmailIgnoreCase("verified@example.com")).thenReturn(true);
 
-            assertThatThrownBy(() -> ownerService.resendRegistrationOtp("verified@example.com"))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessage("Email is already verified. Please log in.");
+            String result = ownerService.resendRegistrationOtp(new ResendRegistrationOtpRequest("verified@example.com", challengeId));
+            assertThat(result).isEqualTo(OwnerService.GENERIC_RESEND_MESSAGE);
+            verify(emailService, never()).sendRegistrationOtpEmail(anyString(), anyString(), any());
         }
     }
 
@@ -224,91 +273,103 @@ class OwnerRegistrationAndOtpRegressionTest {
     @DisplayName("Fix C & SPG-QA-003: OTP Verification and Refresh Recovery")
     class OtpVerificationTests {
 
+        private final String challengeId = "abcdef0123456789abcdef0123456789";
+
         @Test
-        @DisplayName("DTO allows verification with only email and 6-digit OTP")
-        void verifyDtoAcceptsMinimalPayload() {
-            OwnerRegisterVerifyRequest request = new OwnerRegisterVerifyRequest("user@example.com", "654321");
+        @DisplayName("DTO accepts complete email + challengeId + 6-digit OTP + password payload")
+        void verifyDtoAcceptsCompletePayload() {
+            OwnerRegisterVerifyRequest request = new OwnerRegisterVerifyRequest(
+                    "user@example.com", challengeId, "654321", "StrongPass!1");
             Set<ConstraintViolation<OwnerRegisterVerifyRequest>> violations = validator.validate(request);
             assertThat(violations).isEmpty();
         }
 
         @Test
-        @DisplayName("DTO rejects invalid or non-6-digit OTP")
+        @DisplayName("DTO rejects verification missing challengeId or password or malformed OTP")
         void verifyDtoRejectsMalformedOtp() {
             OwnerRegisterVerifyRequest request = new OwnerRegisterVerifyRequest("user@example.com", "123");
             Set<ConstraintViolation<OwnerRegisterVerifyRequest>> violations = validator.validate(request);
-            assertThat(violations).hasSize(1);
-            assertThat(violations.iterator().next().getMessage()).contains("OTP must be 6 digits");
+            assertThat(violations).hasSizeGreaterThanOrEqualTo(3);
         }
 
         @Test
-        @DisplayName("Correct OTP successfully verifies owner account")
+        @DisplayName("Correct OTP + matching password atomically consumes pending challenge and creates verified owner")
         void correctOtpVerifiesAccount() {
-            Owner owner = new Owner();
-            owner.setEmail("host@example.com");
-            owner.setEmailVerified(false);
-            owner.setRegistrationOtpExpiry(System.currentTimeMillis() + 600_000L);
-
-            // Seed with valid hash for OTP "123456"
-            // hashOtp uses SHA-256
             OwnerRegisterRequest registerRequest = new OwnerRegisterRequest("Host", "host@example.com", "Password123", "9876543210", "");
-            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.empty());
-            when(passwordEncoder.encode(anyString())).thenReturn("encodedPass");
+            when(ownerRepository.existsByEmailIgnoreCase("host@example.com")).thenReturn(false);
+            when(passwordEncoder.encode("Password123")).thenReturn("encodedPass");
 
-            ownerService.registerOwner(registerRequest);
+            OwnerService.RegistrationResult regResult = ownerService.registerOwnerWithChallenge(registerRequest);
 
-            ArgumentCaptor<Owner> savedOwnerCaptor = ArgumentCaptor.forClass(Owner.class);
-            verify(ownerRepository).save(savedOwnerCaptor.capture());
-            Owner registeredOwner = savedOwnerCaptor.getValue();
+            ArgumentCaptor<PendingRegistration> pendingCaptor = ArgumentCaptor.forClass(PendingRegistration.class);
+            verify(mongoTemplate).insert(pendingCaptor.capture());
+            PendingRegistration pending = pendingCaptor.getValue();
 
             ArgumentCaptor<String> otpCaptor = ArgumentCaptor.forClass(String.class);
-            verify(emailService).sendRegistrationOtpEmail(eq("host@example.com"), otpCaptor.capture());
+            verify(emailService).sendRegistrationOtpEmail(eq("host@example.com"), otpCaptor.capture(), eq("Host"));
             String generatedOtp = otpCaptor.getValue();
 
-            // Now verify with generated OTP
-            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.of(registeredOwner));
-            OwnerRegisterVerifyRequest verifyRequest = new OwnerRegisterVerifyRequest("host@example.com", generatedOtp);
+            when(mongoTemplate.findOne(any(Query.class), eq(PendingRegistration.class))).thenReturn(pending);
+            when(passwordEncoder.matches("Password123", "encodedPass")).thenReturn(true);
+            when(mongoTemplate.findAndRemove(any(Query.class), eq(PendingRegistration.class))).thenReturn(pending);
+            when(mongoTemplate.insert(any(Owner.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            OwnerRegisterVerifyRequest verifyRequest = new OwnerRegisterVerifyRequest(
+                    "host@example.com", regResult.challengeId(), generatedOtp, "Password123");
             String verifyResult = ownerService.verifyOwnerRegistration(verifyRequest);
 
             assertThat(verifyResult).isEqualTo("Email verified successfully. You can now log in.");
-            assertThat(registeredOwner.isEmailVerified()).isTrue();
-            assertThat(registeredOwner.isActive()).isTrue();
-            assertThat(registeredOwner.getRegistrationOtpHash()).isNull();
+            verify(mongoTemplate).findAndRemove(any(Query.class), eq(PendingRegistration.class));
+            verify(mongoTemplate).insert(any(Owner.class));
         }
 
         @Test
-        @DisplayName("Incorrect OTP returns failure message without activating account")
+        @DisplayName("Incorrect OTP returns uniform failure message and increments pending attempts atomically")
+        @SuppressWarnings("unchecked")
         void incorrectOtpFails() {
-            Owner owner = new Owner();
-            owner.setEmail("host@example.com");
-            owner.setEmailVerified(false);
-            owner.setRegistrationOtpHash("some_hash");
-            owner.setRegistrationOtpExpiry(System.currentTimeMillis() + 600_000L);
-            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.of(owner));
+            PendingRegistration pending = new PendingRegistration();
+            pending.setId(challengeId);
+            pending.setEmail("host@example.com");
+            pending.setPasswordHash("encodedPass");
+            pending.setOtpHash(otpCryptoService.createEncodedChallengeHash(
+                    OtpPurpose.REGISTRATION, challengeId, "host@example.com", "123456"));
+            pending.setOtpExpiry(System.currentTimeMillis() + 600_000L);
+            pending.setExpiresAt(java.time.Instant.now().plusSeconds(3600));
+            when(mongoTemplate.findOne(any(Query.class), eq(PendingRegistration.class))).thenReturn(pending);
+            when(passwordEncoder.matches("Password123", "encodedPass")).thenReturn(true);
+            MongoCollection<Document> pendingCol = mock(MongoCollection.class);
+            when(mongoTemplate.getCollection("pending_registrations")).thenReturn(pendingCol);
+            when(pendingCol.findOneAndUpdate(any(Document.class), any(List.class), any(FindOneAndUpdateOptions.class)))
+                    .thenReturn(new Document("otpAttempts", 1));
 
-            OwnerRegisterVerifyRequest verifyRequest = new OwnerRegisterVerifyRequest("host@example.com", "000000");
+            OwnerRegisterVerifyRequest verifyRequest = new OwnerRegisterVerifyRequest(
+                    "host@example.com", challengeId, "000000", "Password123");
             String result = ownerService.verifyOwnerRegistration(verifyRequest);
 
-            assertThat(result).isEqualTo("Incorrect verification code.");
-            assertThat(owner.isEmailVerified()).isFalse();
+            assertThat(result).isEqualTo(OwnerService.GENERIC_VERIFY_REG_FAIL_MESSAGE);
+            verify(pendingCol).findOneAndUpdate(any(Document.class), any(List.class), any(FindOneAndUpdateOptions.class));
+            verify(mongoTemplate, never()).insert(any(Owner.class));
         }
 
         @Test
-        @DisplayName("Expired OTP is invalidated and requires re-registration")
+        @DisplayName("Expired OTP is invalidated atomically and returns uniform failure message")
         void expiredOtpRequiresReRegistration() {
-            Owner owner = new Owner();
-            owner.setEmail("host@example.com");
-            owner.setEmailVerified(false);
-            owner.setRegistrationOtpHash("some_hash");
-            owner.setRegistrationOtpExpiry(System.currentTimeMillis() - 1000L); // expired 1s ago
-            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.of(owner));
+            PendingRegistration pending = new PendingRegistration();
+            pending.setId(challengeId);
+            pending.setEmail("host@example.com");
+            pending.setPasswordHash("encodedPass");
+            pending.setOtpHash(otpCryptoService.createEncodedChallengeHash(
+                    OtpPurpose.REGISTRATION, challengeId, "host@example.com", "123456"));
+            pending.setOtpExpiry(System.currentTimeMillis() - 1000L);
+            pending.setExpiresAt(java.time.Instant.now().plusSeconds(3600));
+            when(mongoTemplate.findOne(any(Query.class), eq(PendingRegistration.class))).thenReturn(pending);
 
-            OwnerRegisterVerifyRequest verifyRequest = new OwnerRegisterVerifyRequest("host@example.com", "123456");
+            OwnerRegisterVerifyRequest verifyRequest = new OwnerRegisterVerifyRequest(
+                    "host@example.com", challengeId, "123456", "Password123");
             String result = ownerService.verifyOwnerRegistration(verifyRequest);
 
-            assertThat(result).isEqualTo("Verification code expired. Please register again.");
-            assertThat(owner.getRegistrationOtpHash()).isNull();
-            verify(ownerRepository).save(owner);
+            assertThat(result).isEqualTo(OwnerService.GENERIC_VERIFY_REG_FAIL_MESSAGE);
+            verify(mongoTemplate).findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(PendingRegistration.class));
         }
     }
 
@@ -317,47 +378,46 @@ class OwnerRegistrationAndOtpRegressionTest {
     class EmailReliabilityTests {
 
         @Test
-        @DisplayName("Provider RestClientException during registration is caught and returns sanitized error")
+        @DisplayName("Provider RestClientException during registration returns uniform generic message and does not insert pending record")
         void providerRestClientExceptionIsHandledGracefully() {
             doThrow(new RestClientException("Brevo API timeout"))
-                    .when(emailService).sendRegistrationOtpEmail(anyString(), anyString());
+                    .when(emailService).sendRegistrationOtpEmail(anyString(), anyString(), any());
 
             OwnerRegisterRequest request = new OwnerRegisterRequest(
                     "Host", "host@example.com", "Password123", "9876543210", ""
             );
-            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.empty());
-            when(passwordEncoder.encode(anyString())).thenReturn("encodedPass");
+            when(ownerRepository.existsByEmailIgnoreCase("host@example.com")).thenReturn(false);
 
-            assertThatThrownBy(() -> ownerService.registerOwner(request))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("Unable to send verification OTP email");
+            String result = ownerService.registerOwner(request);
+            assertThat(result).isEqualTo(OwnerService.GENERIC_REGISTER_MESSAGE);
 
-            // Verify owner is NOT persisted when email fails
             verify(ownerRepository, never()).save(any());
+            verify(mongoTemplate, never()).insert(any(PendingRegistration.class));
+            verify(mongoTemplate, never()).insert(any(Owner.class));
         }
 
         @Test
-        @DisplayName("Provider MailSendException during registration is caught and owner is not saved")
+        @DisplayName("Provider MailSendException during registration returns uniform generic message and does not insert pending record")
         void mailSendExceptionIsHandledGracefully() {
             doThrow(new MailSendException("SMTP relay refused"))
-                    .when(emailService).sendRegistrationOtpEmail(anyString(), anyString());
+                    .when(emailService).sendRegistrationOtpEmail(anyString(), anyString(), any());
 
             OwnerRegisterRequest request = new OwnerRegisterRequest(
                     "Host", "host@example.com", "Password123", "9876543210", ""
             );
-            when(ownerRepository.findByEmailIgnoreCase("host@example.com")).thenReturn(Optional.empty());
-            when(passwordEncoder.encode(anyString())).thenReturn("encodedPass");
+            when(ownerRepository.existsByEmailIgnoreCase("host@example.com")).thenReturn(false);
 
-            assertThatThrownBy(() -> ownerService.registerOwner(request))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("Unable to send verification OTP email");
+            String result = ownerService.registerOwner(request);
+            assertThat(result).isEqualTo(OwnerService.GENERIC_REGISTER_MESSAGE);
 
             verify(ownerRepository, never()).save(any());
+            verify(mongoTemplate, never()).insert(any(PendingRegistration.class));
+            verify(mongoTemplate, never()).insert(any(Owner.class));
         }
     }
 
     @Nested
-    @DisplayName("BUG-013: Email Change Session Revocation & Case-Insensitive Lookup")
+    @DisplayName("Batch 2 Email Change: Pending Email Keeps Existing Account Active Until Verified")
     class ProfileEmailChangeTests {
 
         @AfterEach
@@ -372,12 +432,13 @@ class OwnerRegistrationAndOtpRegressionTest {
         }
 
         @Test
-        @DisplayName("Changing email invalidates sessions, clears verification, and sends OTP to new email")
+        @DisplayName("Changing email verifies currentPassword, sets pendingEmail, keeps existing email active, and sends OTP to new email")
         void emailChangeRevokesSessionAndRequiresReVerification() {
             Owner owner = new Owner();
             owner.setId("owner-1");
             owner.setName("Rahul Verma");
             owner.setEmail("old@example.com");
+            owner.setPassword("hashed-pw");
             owner.setPhone("9876543210");
             owner.setWhatsappNumber("9876543210");
             owner.setEmailVerified(true);
@@ -388,24 +449,30 @@ class OwnerRegistrationAndOtpRegressionTest {
             when(ownerRepository.findByEmailIgnoreCase("old@example.com")).thenReturn(Optional.of(owner));
             when(ownerRepository.findByEmailIgnoreCase("new@example.com")).thenReturn(Optional.empty());
             when(adminRepository.existsByEmailIgnoreCase("new@example.com")).thenReturn(false);
+            when(passwordEncoder.matches("CorrectPass!1", "hashed-pw")).thenReturn(true);
+            when(mongoTemplate.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(Owner.class)))
+                    .thenReturn(owner);
 
             UpdateOwnerProfileRequest request = new UpdateOwnerProfileRequest();
             request.setName("Rahul Verma");
             request.setEmail("NEW@Example.com");
             request.setPhone("9876543210");
             request.setWhatsappNumber("9876543210");
+            request.setCurrentPassword("CorrectPass!1");
 
             String result = ownerService.updateMyProfile(request);
 
-            assertThat(result).contains("verify your new email");
-            assertThat(owner.getEmail()).isEqualTo("new@example.com");
-            assertThat(owner.isEmailVerified()).isFalse();
-            assertThat(owner.isActive()).isFalse();
-            assertThat(owner.getTokenVersion()).isEqualTo(3L);
-            assertThat(owner.getRegistrationOtpHash()).isNotBlank();
-            assertThat(owner.getRegistrationOtpExpiry()).isGreaterThan(System.currentTimeMillis());
+            assertThat(result).contains("current email stays active until verified");
+            assertThat(owner.getEmail()).isEqualTo("old@example.com");
+            assertThat(owner.isEmailVerified()).isTrue();
+            assertThat(owner.isActive()).isTrue();
+            assertThat(owner.getTokenVersion()).isEqualTo(2L);
+
+            ArgumentCaptor<Update> updateCaptor = ArgumentCaptor.forClass(Update.class);
+            verify(mongoTemplate).findAndModify(any(Query.class), updateCaptor.capture(), any(FindAndModifyOptions.class), eq(Owner.class));
+            String updateJson = updateCaptor.getValue().getUpdateObject().toJson();
+            assertThat(updateJson).contains("pendingEmail").contains("new@example.com").contains("emailChangeOtpHash");
             verify(emailService).sendRegistrationOtpEmail(eq("new@example.com"), anyString());
-            verify(ownerRepository).save(owner);
         }
 
         @Test
@@ -414,6 +481,7 @@ class OwnerRegistrationAndOtpRegressionTest {
             Owner owner = new Owner();
             owner.setId("owner-1");
             owner.setEmail("old@example.com");
+            owner.setPassword("hashed-pw");
             owner.setEmailVerified(true);
             owner.setActive(true);
             owner.setTokenVersion(1L);
@@ -426,12 +494,14 @@ class OwnerRegistrationAndOtpRegressionTest {
             when(ownerRepository.findByEmailIgnoreCase("old@example.com")).thenReturn(Optional.of(owner));
             when(ownerRepository.findByEmailIgnoreCase("taken@example.com")).thenReturn(Optional.of(otherOwner));
             when(adminRepository.existsByEmailIgnoreCase("taken@example.com")).thenReturn(false);
+            when(passwordEncoder.matches("CorrectPass!1", "hashed-pw")).thenReturn(true);
 
             UpdateOwnerProfileRequest request = new UpdateOwnerProfileRequest();
             request.setName("Rahul Verma");
             request.setEmail("TAKEN@example.com");
             request.setPhone("9876543210");
             request.setWhatsappNumber("9876543210");
+            request.setCurrentPassword("CorrectPass!1");
 
             assertThatThrownBy(() -> ownerService.updateMyProfile(request))
                     .isInstanceOf(DuplicateKeyException.class)

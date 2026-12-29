@@ -22,6 +22,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -49,6 +52,9 @@ class PGServiceTest {
 
     @Mock
     private UnassignedImageUploadRepository unassignedImageUploadRepository;
+
+    @Mock
+    private MongoTemplate mongoTemplate;
 
     @InjectMocks
     private PGService pgService;
@@ -159,7 +165,17 @@ class PGServiceTest {
         assertThat(owner.getPhone()).isEqualTo("9876543210");
         assertThat(owner.getVerificationDocumentType()).isEqualTo("AADHAAR");
         assertThat(owner.getVerificationDocumentNumber()).isEqualTo("XXXX-XXXX-9012");
-        verify(ownerRepository).save(owner);
+        verify(ownerRepository, org.mockito.Mockito.never()).save(any(Owner.class));
+        org.mockito.ArgumentCaptor<Update> updateCaptor = org.mockito.ArgumentCaptor.forClass(Update.class);
+        org.mockito.ArgumentCaptor<Query> queryCaptor = org.mockito.ArgumentCaptor.forClass(Query.class);
+        verify(mongoTemplate, org.mockito.Mockito.times(3)).updateFirst(
+                queryCaptor.capture(), updateCaptor.capture(), org.mockito.ArgumentMatchers.eq(Owner.class));
+        String allQueries = queryCaptor.getAllValues().stream()
+                .map(q -> q.getQueryObject().toString()).reduce("", String::concat);
+        String allUpdates = updateCaptor.getAllValues().stream()
+                .map(u -> u.getUpdateObject().toString()).reduce("", String::concat);
+        assertThat(allQueries).contains("verificationStatus").contains("VERIFIED");
+        assertThat(allUpdates).contains("9876543210").contains("XXXX-XXXX-9012");
     }
 
     @Test

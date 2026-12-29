@@ -64,12 +64,39 @@ public class EmailService {
     }
 
     public void sendRegistrationOtpEmail(String toEmail, String otp) {
+        sendRegistrationOtpEmail(toEmail, otp, null);
+    }
+
+    public void sendRegistrationOtpEmail(String toEmail, String otp, String businessName) {
         validateOtpRequest(toEmail, otp);
 
         String normalizedEmail = toEmail.trim().toLowerCase();
+        String safeName = sanitizeDisplayLabel(businessName);
+        String textContext = safeName.isEmpty() ? "" : "Requested for: " + safeName + "\n";
+        String htmlContext = safeName.isEmpty() ? "" : "<p>Requested for: <strong>" + escapeHtml(safeName) + "</strong></p>";
         sendEmailWithFallback(normalizedEmail, otp, "StudentPG - Email Verification Code",
-                "Hello,\n\nYour email verification code is: " + otp + "\n\nThis code will expire in 10 minutes.\nIf you did not request this, please ignore this email.\n\n- StudentPG Team",
-                "<p>Hello,</p><p>Your email verification code is: <strong>" + otp + "</strong></p><p>This code will expire in 10 minutes.</p><p>If you did not request this, please ignore this email.</p>");
+                "Hello,\n\n" + textContext + "Your email verification code is: " + otp + "\n\nThis code will expire in 10 minutes.\nIf you did not request this, please ignore this email.\n\n- StudentPG Team",
+                "<p>Hello,</p>" + htmlContext + "<p>Your email verification code is: <strong>" + otp + "</strong></p><p>This code will expire in 10 minutes.</p><p>If you did not request this, please ignore this email.</p>");
+    }
+
+    private static String sanitizeDisplayLabel(String value) {
+        if (value == null) {
+            return "";
+        }
+        String cleaned = value.replaceAll("[\\r\\n\\t]+", " ").trim();
+        if (cleaned.length() > 50) {
+            cleaned = cleaned.substring(0, 50);
+        }
+        return cleaned;
+    }
+
+    private static String escapeHtml(String input) {
+        return input
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
     }
 
     public void sendSupportEmail(String toEmail, String subject, String textBody, String htmlBody) {
@@ -89,10 +116,11 @@ public class EmailService {
                 message.setSubject(subject);
                 message.setText(textBody);
                 mailSender.send(message);
-                logger.info("Support email sent successfully to {} with subject {}", toEmail, subject);
+                logger.info("Support email sent successfully via SMTP");
                 return;
             } catch (MailException ex) {
-                logger.warn("SMTP delivery failed for support email to {}. Falling back to Brevo if configured. Error: {}", toEmail, ex.getMessage());
+                logger.warn("SMTP delivery failed for support email ({}). Falling back to Brevo if configured.",
+                        ex.getClass().getSimpleName());
                 if (brevoApiKey == null || brevoApiKey.isBlank()) {
                     throw new MailSendException("No SMTP or Brevo provider is configured for support email", ex);
                 }
@@ -106,8 +134,8 @@ public class EmailService {
                 sendOtpEmailViaBrevo(toEmail, "support", subject, htmlBody, textBody, senderEmail, senderDisplayName);
                 return;
             } catch (Exception ex) {
-                logger.error("Brevo API delivery failed for support email to {}. Error: {}", toEmail, ex.getMessage(), ex);
-                throw new MailSendException("Support email provider failed: " + ex.getMessage(), ex);
+                logger.error("Brevo API delivery failed for support email ({})", ex.getClass().getSimpleName());
+                throw new MailSendException("Support email provider failed", ex);
             }
         }
 
@@ -141,7 +169,8 @@ public class EmailService {
                 sendOtpEmailViaSmtp(toEmail, otp, subject, textBody, effectiveSender);
                 return;
             } catch (MailException ex) {
-                logger.warn("SMTP delivery failed for OTP email to {}. Attempting Brevo API fallback. Error: {}", toEmail, ex.getMessage());
+                logger.warn("SMTP delivery failed for OTP email ({}). Attempting Brevo API fallback.",
+                        ex.getClass().getSimpleName());
                 if (brevoApiKey == null || brevoApiKey.isBlank()) {
                     throw ex;
                 }
@@ -153,8 +182,8 @@ public class EmailService {
                 sendOtpEmailViaBrevo(toEmail, otp, subject, htmlBody, textBody, effectiveFrom, effectiveSenderName);
                 return;
             } catch (Exception ex) {
-                logger.error("Brevo API fallback failed for OTP email to {}. Error: {}", toEmail, ex.getMessage(), ex);
-                throw new MailSendException("Email delivery provider failed: " + ex.getMessage(), ex);
+                logger.error("Brevo API fallback failed for OTP email ({})", ex.getClass().getSimpleName());
+                throw new MailSendException("Email delivery provider failed", ex);
             }
         }
 
@@ -173,9 +202,9 @@ public class EmailService {
                 throw new IllegalStateException("Mail sender is not configured");
             }
             mailSender.send(message);
-            logger.info("OTP email sent successfully to {} from {} with subject {}", toEmail, effectiveSender, subject);
+            logger.info("OTP email sent successfully via SMTP");
         } catch (MailException ex) {
-            logger.error("Failed to send OTP email to {} using sender {}. Mail error: {}", toEmail, effectiveSender, ex.getMessage(), ex);
+            logger.error("Failed to send OTP email via SMTP ({})", ex.getClass().getSimpleName());
             throw ex;
         }
     }
@@ -208,12 +237,16 @@ public class EmailService {
                     request,
                     String.class
             );
-            logger.info("OTP email sent successfully via Brevo API to {} from {} with status {}", toEmail, senderEmail, response.getStatusCode());
+            String category = "support".equals(otp) ? "Support" : "OTP";
+            logger.info("{} email sent successfully via Brevo API with status {}", category, response.getStatusCode());
         } catch (HttpStatusCodeException ex) {
-            logger.error("Failed to send OTP email to {} via Brevo API. Status: {}, body: {}", toEmail, ex.getStatusCode(), ex.getResponseBodyAsString(), ex);
+            String category = "support".equals(otp) ? "support" : "OTP";
+            logger.error("Failed to send {} email via Brevo API (status: {}, type: {})",
+                    category, ex.getStatusCode(), ex.getClass().getSimpleName());
             throw ex;
         } catch (RestClientException ex) {
-            logger.error("Failed to send OTP email to {} via Brevo API. Error: {}", toEmail, ex.getMessage(), ex);
+            String category = "support".equals(otp) ? "support" : "OTP";
+            logger.error("Failed to send {} email via Brevo API ({})", category, ex.getClass().getSimpleName());
             throw ex;
         }
     }

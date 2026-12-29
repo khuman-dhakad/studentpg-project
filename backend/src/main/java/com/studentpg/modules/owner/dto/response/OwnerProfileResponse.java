@@ -12,6 +12,7 @@ public class OwnerProfileResponse {
     private String whatsappNumber;
     private VerificationStatus verificationStatus;
     private String verificationRejectionReason;
+    private String pendingEmail;
 
     public OwnerProfileResponse() {}
 
@@ -19,6 +20,14 @@ public class OwnerProfileResponse {
                                  String role, String whatsappNumber,
                                  VerificationStatus verificationStatus,
                                  String verificationRejectionReason) {
+        this(id, name, email, phone, role, whatsappNumber, verificationStatus, verificationRejectionReason, null);
+    }
+
+    public OwnerProfileResponse(String id, String name, String email, String phone,
+                                 String role, String whatsappNumber,
+                                 VerificationStatus verificationStatus,
+                                 String verificationRejectionReason,
+                                 String pendingEmail) {
         this.id = id;
         this.name = name;
         this.email = email;
@@ -27,6 +36,7 @@ public class OwnerProfileResponse {
         this.whatsappNumber = whatsappNumber;
         this.verificationStatus = verificationStatus;
         this.verificationRejectionReason = verificationRejectionReason;
+        this.pendingEmail = pendingEmail;
     }
 
     public String getId() { return id; }
@@ -45,4 +55,6 @@ public class OwnerProfileResponse {
     public void setVerificationStatus(VerificationStatus verificationStatus) { this.verificationStatus = verificationStatus; }
     public String getVerificationRejectionReason() { return verificationRejectionReason; }
     public void setVerificationRejectionReason(String verificationRejectionReason) { this.verificationRejectionReason = verificationRejectionReason; }
+    public String getPendingEmail() { return pendingEmail; }
+    public void setPendingEmail(String pendingEmail) { this.pendingEmail = pendingEmail; }
 }

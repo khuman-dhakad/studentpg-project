@@ -39,6 +39,13 @@ export default function OwnerSettingsPage() {
   const [phone, setPhone] = useState('');
   const [whatsappNumber, setWhatsappNumber] = useState('');
 
+  // Email Change Flow States (existing verified email stays active until OTP verified)
+  const [newEmail, setNewEmail] = useState('');
+  const [emailChangePassword, setEmailChangePassword] = useState('');
+  const [emailChangeOtp, setEmailChangeOtp] = useState('');
+  const [pendingEmailLocal, setPendingEmailLocal] = useState<string | null>(null);
+  const [isEmailChangeSubmitting, setIsEmailChangeSubmitting] = useState(false);
+
   // Status & Password States
   const [isUpdating, setIsUpdating] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -58,6 +65,7 @@ export default function OwnerSettingsPage() {
       setName(session.profile.name || '');
       setPhone(session.profile.phone || '');
       setWhatsappNumber(session.profile.whatsappNumber || session.profile.phone || '');
+      setPendingEmailLocal(session.profile.pendingEmail || null);
     }
   }, [session]);
 
@@ -101,6 +109,101 @@ export default function OwnerSettingsPage() {
     }
   };
 
+  // 1b. Request Email Change Handler (requires currentPassword; keeps existing email active)
+  const handleRequestEmailChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetEmail = newEmail.trim().toLowerCase();
+    if (!targetEmail || targetEmail === userEmail.trim().toLowerCase()) {
+      setStatusMessage({ type: 'error', text: 'Enter a different email address to change your email.' });
+      return;
+    }
+    if (!emailChangePassword) {
+      setStatusMessage({ type: 'error', text: 'Current password is required to change your email address.' });
+      return;
+    }
+
+    setIsEmailChangeSubmitting(true);
+    setStatusMessage(null);
+    try {
+      const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+      const cleanWhatsapp = (whatsappNumber || cleanPhone).replace(/\D/g, '').slice(-10);
+      const res = await fetch('/api/owner/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: targetEmail,
+          phone: cleanPhone,
+          whatsappNumber: cleanWhatsapp,
+          currentPassword: emailChangePassword,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success !== false) {
+        setPendingEmailLocal(targetEmail);
+        setEmailChangePassword('');
+        setEmailChangeOtp('');
+        setStatusMessage({
+          type: 'success',
+          text: data?.message || 'Verification code sent to your new email address. Your current email stays active until verified.',
+        });
+      } else {
+        setEmailChangePassword('');
+        setStatusMessage({
+          type: 'error',
+          text:
+            res.status === 401
+              ? 'Current password is incorrect.'
+              : data?.message || 'Unable to start email change.',
+        });
+      }
+    } catch {
+      setEmailChangePassword('');
+      setStatusMessage({ type: 'error', text: 'Network connection failed.' });
+    } finally {
+      setIsEmailChangeSubmitting(false);
+    }
+  };
+
+  // 1c. Verify Pending Email OTP Handler
+  const handleVerifyEmailChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedOtp = emailChangeOtp.trim();
+    if (!/^\d{6}$/.test(trimmedOtp)) {
+      setStatusMessage({ type: 'error', text: 'Please enter a valid 6-digit verification code.' });
+      return;
+    }
+
+    setIsEmailChangeSubmitting(true);
+    setStatusMessage(null);
+    try {
+      const res = await fetch('/api/owner/verify-email-change', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ otp: trimmedOtp }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success !== false) {
+        setPendingEmailLocal(null);
+        setNewEmail('');
+        setEmailChangeOtp('');
+        setStatusMessage({
+          type: 'success',
+          text: data?.message || 'Email address updated and verified successfully. Please log in again.',
+        });
+        window.setTimeout(() => {
+          window.location.href = '/owner/login';
+        }, 1200);
+      } else {
+        setStatusMessage({ type: 'error', text: data?.message || 'Invalid or expired verification code.' });
+      }
+    } catch {
+      setStatusMessage({ type: 'error', text: 'Network connection failed.' });
+    } finally {
+      setIsEmailChangeSubmitting(false);
+    }
+  };
+
   // 2. Send OTP Handler
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,11 +217,18 @@ export default function OwnerSettingsPage() {
         body: JSON.stringify({ email: userEmail }),
       });
 
-      if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success !== false) {
         setPasswordStep('verify');
-        setStatusMessage({ type: 'success', text: 'Verification OTP sent to your registered email.' });
+        setStatusMessage({
+          type: 'success',
+          text: data?.message || 'If an account exists with this email, a reset code has been sent.',
+        });
       } else {
-        setStatusMessage({ type: 'error', text: 'Failed to send OTP.' });
+        setStatusMessage({
+          type: 'error',
+          text: data?.message || 'Unable to request verification code.',
+        });
       }
     } catch {
       setStatusMessage({ type: 'error', text: 'Server error requesting OTP.' });
@@ -316,6 +426,98 @@ export default function OwnerSettingsPage() {
                   <span>Save Details</span>
                 </button>
               </form>
+
+              {/* Change Email Address (requires current password + OTP verification) */}
+              <div className="border-t border-slate-100 pt-6 space-y-4">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">Change Email Address</h3>
+                  <p className="text-xs font-semibold text-slate-400 mt-0.5">
+                    Your current verified email stays active until the new email is verified with a 6-digit code.
+                  </p>
+                </div>
+
+                <form className="space-y-4" onSubmit={handleRequestEmailChange}>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="new-email-input" className="block text-xs font-black text-slate-700 mb-1.5">
+                        New Email Address
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                        <input
+                          id="new-email-input"
+                          type="email"
+                          value={newEmail}
+                          onChange={(e) => setNewEmail(e.target.value)}
+                          placeholder="new-email@example.com"
+                          className="w-full pl-10 pr-4 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/10"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="email-change-password-input" className="block text-xs font-black text-slate-700 mb-1.5">
+                        Current Password
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                        <input
+                          id="email-change-password-input"
+                          type="password"
+                          value={emailChangePassword}
+                          onChange={(e) => setEmailChangePassword(e.target.value)}
+                          placeholder="Enter current password"
+                          autoComplete="current-password"
+                          className="w-full pl-10 pr-4 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/10"
+                          required
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isEmailChangeSubmitting}
+                    className="px-5 py-2.5 border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {isEmailChangeSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    <span>Send Verification Code</span>
+                  </button>
+                </form>
+
+                {pendingEmailLocal && (
+                  <form
+                    className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-3"
+                    onSubmit={handleVerifyEmailChange}
+                  >
+                    <p className="text-xs font-bold text-amber-900">
+                      Pending verification for <span className="break-all">{pendingEmailLocal}</span>
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
+                      <input
+                        id="email-change-otp-input"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={emailChangeOtp}
+                        onChange={(e) => setEmailChangeOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="6-digit OTP"
+                        className="w-full sm:w-44 px-4 py-2.5 bg-white border border-amber-200 rounded-xl text-xs font-bold tracking-widest text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10"
+                        required
+                      />
+                      <button
+                        type="submit"
+                        disabled={isEmailChangeSubmitting}
+                        className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                      >
+                        {isEmailChangeSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                        <span>Verify New Email</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
             </div>
           )}
 

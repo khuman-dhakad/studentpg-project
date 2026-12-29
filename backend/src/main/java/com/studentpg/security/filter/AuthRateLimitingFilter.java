@@ -38,6 +38,7 @@ public class AuthRateLimitingFilter extends OncePerRequestFilter {
             "/api/owners/register",
             "/api/owners/verify-registration",
             "/api/owners/resend-registration-otp",
+            "/api/owners/verify-email-change",
             "/api/owners/forgot-password",
             "/api/owners/send-otp",
             "/api/owners/request-otp",

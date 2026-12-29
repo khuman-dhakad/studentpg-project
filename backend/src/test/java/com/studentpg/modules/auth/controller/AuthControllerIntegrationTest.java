@@ -1,5 +1,6 @@
 package com.studentpg.modules.auth.controller;
 
+import com.mongodb.client.result.UpdateResult;
 import com.studentpg.modules.admin.entity.Admin;
 import com.studentpg.modules.admin.repository.AdminRepository;
 import com.studentpg.modules.auth.service.AuthService;
@@ -15,6 +16,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -24,6 +28,8 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.Optional;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -61,12 +67,16 @@ class AuthControllerIntegrationTest {
     @MockBean
     private OwnerRepository ownerRepository;
 
+    @MockBean
+    private MongoTemplate mongoTemplate;
+
     @Autowired
     private JwtService jwtService;
 
     @Test
     void loginSetsCookieAndSessionEndpointReturnsAuthenticated() throws Exception {
         Admin admin = new Admin();
+        admin.setId("admin-test-1");
         admin.setName("Admin");
         admin.setEmail("admin@example.com");
         admin.setPassword(passwordEncoder.encode("Secret123!"));
@@ -75,6 +85,8 @@ class AuthControllerIntegrationTest {
 
         when(adminRepository.findByEmailIgnoreCase("admin@example.com"))
                 .thenReturn(Optional.of(admin));
+        when(mongoTemplate.updateFirst(any(Query.class), any(Update.class), eq(Admin.class)))
+                .thenReturn(UpdateResult.acknowledged(1L, 1L, null));
 
         MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

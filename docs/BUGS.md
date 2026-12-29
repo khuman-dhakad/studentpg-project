@@ -393,3 +393,41 @@ The following items were explicitly deferred during final Batch 1 (`fix/p0-media
 5. **Cloudinary SDK timeouts and deletion-result handling (`R-10`):** `cloudinary.uploader().upload` / `destroy` calls lack custom SDK HTTP timeouts (unlike the 5s/10s bounded `RestTemplate` download client), and `CloudinaryService.deleteImage` does not enforce/return the remote destroy result status.
 6. **KYC response content-type validation and error semantics (`R-11`):** `OwnerVerificationAdminController.getDocument` parses `document.contentType()` without an explicit allowlist, makes `?documentRef=` optional for direct callers, and `AdminService.getVerificationDocument` maps storage retrieval failures to `IllegalStateException` (HTTP `400`) instead of `502`/`503`.
 7. **Production SMTP and Cloudinary staging verification:** Validate real Brevo SMTP STARTTLS handshake under the standard JVM CA truststore (with `mail.smtp.ssl.trust` removed) and real authenticated Cloudinary KYC upload/download/destroy lifecycle in an isolated staging environment prior to production release.
+
+---
+
+## 8. Batch 2 Residual Risks & Deployment Prerequisites (OTP & Authentication Hardening)
+
+The following items were documented during the Batch 2 (`fix/p0-otp-hardening`) corrective security review. Production deployment remains **NO-GO** until all mandatory prerequisites and subsequent remediation batches are complete:
+
+1. **`OTP_HMAC_SECRET` deployment prerequisite & rotation impact (Mandatory before deploy):**
+   - Configure a dedicated, randomly generated `OTP_HMAC_SECRET` (>= 32 bytes, distinct from `JWT_SECRET`) on Render and any Docker/staging host. Application startup fails closed when missing, short, placeholder/repeated, or equal to `JWT_SECRET`.
+   - Rotating `OTP_HMAC_SECRET` immediately invalidates all in-flight `v2:` OTP challenges and changes keyed `otp_rate_limits._id` identifiers (resetting active OTP rate-limit buckets until the new window populates). Perform rotation only during low-traffic windows and inform ops that pending OTPs (10-minute lifetime) must be re-requested.
+2. **Database indexes under `MONGO_AUTO_INDEX=false` (Mandatory Batch 5 prerequisite):**
+   - Verify and manually create the unique index on `owners.email` (`db.owners.createIndex({ email: 1 }, { unique: true, name: "email_unique_idx" })`) and `admins.email` on MongoDB Atlas after a read-only duplicate audit.
+   - Optionally create the TTL cleanup index on `otp_rate_limits` (`db.otp_rate_limits.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "otp_rate_limits_ttl_idx" })`) so expired rolling-hour rate-limit documents are purged automatically.
+3. **Legacy 64-hex SHA-256 OTP migration fallback (Post-deploy cleanup):**
+   - `OtpCryptoService` temporarily accepts pre-Batch-2 64-hex unsalted SHA-256 OTP hashes for `REGISTRATION` and `PASSWORD_RESET` only (strictly rejected for `EMAIL_CHANGE`), while still enforcing expiry, 5-attempt cap, and atomic single-use consumption. Remove this fallback once the 10-minute pre-deploy OTP window has elapsed.
+4. **Account enumeration side channels (Mail outage fixed; residual timing only):**
+   - `registerOwner`, `resendRegistrationOtp`, and `forgotPassword` now return uniform generic `201`/`200` responses even on mail-delivery failures while preserving quota consumption, clean retries after cooldown, and not inserting new owners on failed initial delivery.
+   - Residual note: synchronous email delivery creates a measurable timing delta between existing/rate-limited and new/eligible public requests. No artificial sleeps or unapproved async email queue were added; revisit async dispatch in Batch 5/post-MVP if required.
+5. **Pre-registration account takeover — RESOLVED via `pending_registrations` (Option 1):**
+   - **Schema change (Approved):** Added `pending_registrations` collection (`_id`: random 128-bit hex `challengeId`, `email` normalized lowercase, `name`, `phone`, `whatsappNumber`, `passwordHash` BCrypt, `otpHash` v2 HMAC bound to `REGISTRATION + challengeId + email + otp`, `otpExpiry`, `otpAttempts`, `createdAt`, `expiresAt`). New unverified signups are NEVER inserted into `owners`.
+   - **API contract changes (Approved):**
+     - `POST /api/owners/register` always returns `RegistrationResponse` (`{ success, message, challengeId }`, `HTTP 201`, random 32-hex `challengeId` even when email is ineligible/rate-limited/mail-failed for anti-enumeration, `Cache-Control: no-store`).
+     - `POST /api/owners/verify-registration` now requires `{ email, challengeId, otp, password }`, validates explicit `otpExpiry` AND `expiresAt` (never relying solely on TTL cleanup), verifies v2 HMAC OTP and BCrypt password, consumes the exact challenge and inserts the verified `Owner` inside a **MongoDB replica-set transaction** (`MongoTransactionManager` with `TransientTransactionError` retry and fail-closed `UnknownTransactionCommitResult` handling), removes competing pending records for that email, and mints a session cookie strictly for the newly created `Owner`.
+     - `POST /api/owners/resend-registration-otp` now requires `{ email, challengeId }`, targets only that exact `pending_registrations` record without changing credentials, and enforces the identity-wide `otp_rate_limits` quota (60s cooldown, 5/rolling hour).
+     - Frontend `OwnerRegisterForm` stores ONLY `email` + opaque `challengeId` in `sessionStorage` (never plaintext password).
+   - **Legacy unverified `Owner` records (Safe policy — no blind mutation):**
+     - Legacy email+OTP verification, repeated registration, and resend endpoints NEVER overwrite, delete, or activate legacy unverified, suspended/disabled, or existing verified `Owner` records.
+     - `resetPassword` replaces password and clears `registrationOtp*`/`pendingEmail`/`emailChangeOtp*`/`resetOtp*` without flipping `emailVerified=false` or `active=false`.
+     - **Production reconciliation prerequisite (Requires explicit founder approval before execution):** Run a read-only Atlas audit (`db.owners.find({ emailVerified: false }, { _id: 1, email: 1, active: 1, verificationStatus: 1, registrationOtpExpiry: 1 })`) to inventory any pre-Option-1 unverified rows. Do not bulk-delete or auto-activate them; recover legitimate owners only via fresh email-ownership proof + user-selected password and explicit profile review.
+   - **Mandatory MongoDB Atlas / Production Prerequisites (`MONGO_AUTO_INDEX=false`):**
+     - Replica set enabled (Atlas M0/M10+ supports transactions) and collections `owners`, `admins`, and `pending_registrations` pre-created before serving registration traffic.
+     - Unique indexes: `owners.email` (`email_unique_idx`), `admins.email` (unique).
+     - Supporting & cleanup indexes: `db.pending_registrations.createIndex({ email: 1 }, { name: "pending_reg_email_idx" })` and optional TTL index `db.pending_registrations.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "pending_reg_ttl_idx" })` (**TTL cleanup never replaces explicit expiry validation**).
+6. **Non-atomic login lockout counter & log sanitization status:**
+   - `AuthService.login` no longer executes full-document `save(owner)` / `save(admin)` calls and guards lock-state updates + JWT issuance with `password`, `active`, `emailVerified`, and `tokenVersion` checks (rejecting stale logins without minting JWTs). However, concurrent login `failedLoginAttempts` increments remain non-atomic because login lockout redesign was explicitly excluded from Batch 2 scope.
+   - `EmailService`, `OwnerService`, `AuthService`, `OtpRateLimitService`, `AdminSeeder`, and `JwtAuthenticationFilter` are now sanitized to emit no plaintext emails, raw JWTs, credentials, OTPs, provider bodies, or secrets.
+7. **Other `save()` hygiene outside Batch 2 scope:**
+   - `AdminSeeder.java` uses `adminRepository.save(admin)` once during bootstrap when no admin record exists. PG-related writes, CSRF protection, trusted-proxy configuration, and `BigDecimal` rent filtering remain tracked for Batches 3–5.

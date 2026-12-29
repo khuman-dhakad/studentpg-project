@@ -34,6 +34,10 @@ public class UpdateOwnerProfileRequest {
     )
     private String whatsappNumber;
 
+    // Required server-side ONLY when initiating an email change. Never logged, persisted, or returned.
+    @Size(max = 64, message = "Current password is too long")
+    private String currentPassword;
+
     public UpdateOwnerProfileRequest() {
     }
 
@@ -67,5 +71,13 @@ public class UpdateOwnerProfileRequest {
 
     public void setWhatsappNumber(String whatsappNumber) {
         this.whatsappNumber = whatsappNumber;
+    }
+
+    public String getCurrentPassword() {
+        return currentPassword;
+    }
+
+    public void setCurrentPassword(String currentPassword) {
+        this.currentPassword = currentPassword;
     }
 }

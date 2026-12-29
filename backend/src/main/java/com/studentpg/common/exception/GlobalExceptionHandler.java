@@ -250,6 +250,17 @@ public ResponseEntity<Map<String, Object>> handleOptimisticLock(OptimisticLockin
     return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
 }
 
+@ExceptionHandler(RateLimitExceededException.class)
+public ResponseEntity<Map<String, Object>> handleRateLimitExceeded(RateLimitExceededException ex) {
+    Map<String, Object> response = new LinkedHashMap<>();
+    response.put("success", false);
+    response.put("status", HttpStatus.TOO_MANY_REQUESTS.value());
+    response.put("message", ex.getMessage());
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+            .body(response);
+}
+
 @ExceptionHandler(MaxUploadSizeExceededException.class)
 public ResponseEntity<Map<String,Object>>
 handleFileTooLarge(

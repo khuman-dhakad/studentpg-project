@@ -104,13 +104,7 @@ public class AdminSeeder
 
         ) {
 
-            logger.info(
-
-                    "Default admin already exists: {}",
-
-                    email
-
-            );
+            logger.info("Default admin already exists");
 
             return;
         }
@@ -136,10 +130,10 @@ public class AdminSeeder
 
 
         try {
-            adminRepository.save(admin);
-            logger.info("Default admin created successfully: {}", email);
+            Admin saved = adminRepository.save(admin);
+            logger.info("Default admin created successfully (id: {})", saved != null ? saved.getId() : "unknown");
         } catch (org.springframework.dao.DuplicateKeyException ex) {
-            logger.info("Default admin already initialized by another instance: {}", email);
+            logger.info("Default admin already initialized by another instance");
         }
     }
 }

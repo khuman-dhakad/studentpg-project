@@ -7,9 +7,11 @@ import com.studentpg.modules.owner.dto.request.OwnerRegisterVerifyRequest;
 import com.studentpg.modules.owner.dto.request.ResetPasswordRequest;
 import com.studentpg.modules.owner.dto.request.UpdateOwnerProfileRequest;
 import com.studentpg.modules.owner.dto.request.OwnerVerificationRequest;
+import com.studentpg.modules.owner.dto.request.VerifyEmailChangeRequest;
 
 import com.studentpg.modules.owner.dto.response.MessageResponse;
 import com.studentpg.modules.owner.dto.response.OwnerProfileResponse;
+import com.studentpg.modules.owner.dto.response.RegistrationResponse;
 
 import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.service.OwnerService;
@@ -64,29 +66,28 @@ public class OwnerController {
 
 
     @PostMapping("/register")
-    public ResponseEntity<MessageResponse> registerOwner(
+    public ResponseEntity<RegistrationResponse> registerOwner(
             @Valid @RequestBody OwnerRegisterRequest request
     ) {
-        String message = ownerService.registerOwner(request);
+        OwnerService.RegistrationResult result = ownerService.registerOwnerWithChallenge(request);
         return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
-                .body(new MessageResponse(true, message));
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(new RegistrationResponse(true, result.message(), result.challengeId()));
     }
 
     @PostMapping("/verify-registration")
     public ResponseEntity<MessageResponse> verifyRegistration(
             @Valid @RequestBody OwnerRegisterVerifyRequest request
     ) {
-        String message = ownerService.verifyOwnerRegistration(request);
-        boolean success = "Email verified successfully. You can now log in.".equals(message);
-        if (!success) {
-            return ResponseEntity.badRequest().body(new MessageResponse(false, message));
+        OwnerService.VerificationResult result = ownerService.verifyOwnerRegistrationResult(request);
+        if (!result.success() || result.createdOwner() == null) {
+            return ResponseEntity.badRequest()
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .body(new MessageResponse(false, result.message()));
         }
 
-        Owner owner = ownerService.getVerifiedOwnerForSession(request.getEmail());
-        if (owner == null) {
-            return ResponseEntity.ok(new MessageResponse(true, message));
-        }
-
+        // Issue session strictly for the exact Owner created by the committed transaction.
+        Owner owner = result.createdOwner();
         String accessToken = jwtService.generateToken(owner.getEmail(), owner.getTokenVersion());
         ResponseCookie.ResponseCookieBuilder cookieBuilder = ResponseCookie.from(ACCESS_TOKEN_COOKIE, accessToken)
                 .httpOnly(true)
@@ -110,8 +111,10 @@ public class OwnerController {
     public ResponseEntity<MessageResponse> resendRegistrationOtp(
             @Valid @RequestBody com.studentpg.modules.owner.dto.request.ResendRegistrationOtpRequest request
     ) {
-        String message = ownerService.resendRegistrationOtp(request.getEmail());
-        return ResponseEntity.ok(new MessageResponse(true, message));
+        String message = ownerService.resendRegistrationOtp(request);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(new MessageResponse(true, message));
     }
 
 
@@ -139,6 +142,33 @@ public ResponseEntity<MessageResponse> updateMyProfile(
 
     
 
+
+@PostMapping("/verify-email-change")
+public ResponseEntity<MessageResponse> verifyEmailChange(
+        @Valid @RequestBody VerifyEmailChangeRequest request
+) {
+    String message = ownerService.verifyEmailChange(request);
+    boolean success = OwnerService.EMAIL_CHANGE_VERIFIED_MESSAGE.equals(message);
+    if (!success) {
+        return ResponseEntity.badRequest().body(new MessageResponse(false, message));
+    }
+
+    ResponseCookie.ResponseCookieBuilder expiredCookie = ResponseCookie.from(ACCESS_TOKEN_COOKIE, "")
+            .httpOnly(true)
+            .secure(secureCookie)
+            .sameSite(sameSite)
+            .path("/")
+            .maxAge(0);
+    if (cookieDomain != null && !cookieDomain.isBlank()) {
+        expiredCookie.domain(cookieDomain);
+    }
+
+    return ResponseEntity.ok()
+            .header(HttpHeaders.SET_COOKIE, expiredCookie.build().toString())
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .header(HttpHeaders.PRAGMA, "no-cache")
+            .body(new MessageResponse(true, message));
+}
 
     @PutMapping("/change-password")
 public ResponseEntity<MessageResponse> changePassword(
@@ -197,41 +227,19 @@ public ResponseEntity<MessageResponse> changePassword(
 
 
     @PostMapping("/reset-password")
-    public MessageResponse resetPassword(
-
-            @Valid
-
-            @RequestBody
-
-            ResetPasswordRequest request
-
+    public ResponseEntity<MessageResponse> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request
     ) {
-
-
-        String message =
-
-                ownerService.resetPassword(
-
-                        request
-
-                );
-
-
-        boolean success =
-
-                "Password reset successfully."
-
-                        .equals(message);
-
-
-        return new MessageResponse(
-
-                success,
-
-                message
-
-        );
-
+        String message = ownerService.resetPassword(request);
+        boolean success = "Password reset successfully.".equals(message);
+        if (!success) {
+            return ResponseEntity.badRequest()
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .body(new MessageResponse(false, message));
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(new MessageResponse(true, message));
     }
 
 

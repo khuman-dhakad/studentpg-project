@@ -14,6 +14,7 @@ export interface OwnerProfile {
   emailVerified: boolean;
   verificationStatus: VerificationStatus;
   verificationRejectionReason?: string | null;
+  pendingEmail?: string | null;
 }
 
 export type VerificationStatus =
@@ -27,4 +28,5 @@ export interface UpdateProfilePayload {
   email: string;
   phone: string;
   whatsappNumber: string;
+  currentPassword?: string;
 }

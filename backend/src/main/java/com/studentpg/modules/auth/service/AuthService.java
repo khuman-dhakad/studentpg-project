@@ -13,8 +13,11 @@ import com.studentpg.modules.owner.dto.response.OwnerProfileResponse;
 
 import com.studentpg.security.jwt.JwtService;
 
-import lombok.RequiredArgsConstructor;
-
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.security.authentication.BadCredentialsException;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -25,7 +28,6 @@ import org.slf4j.LoggerFactory;
 
 
 @Service
-@RequiredArgsConstructor
 public class AuthService {
 
     private static final Logger logger = LoggerFactory.getLogger(AuthService.class);
@@ -34,6 +36,31 @@ public class AuthService {
     private final OwnerRepository ownerRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final MongoTemplate mongoTemplate;
+
+    @Autowired
+    public AuthService(
+            AdminRepository adminRepository,
+            OwnerRepository ownerRepository,
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService,
+            @Autowired(required = false) MongoTemplate mongoTemplate
+    ) {
+        this.adminRepository = adminRepository;
+        this.ownerRepository = ownerRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtService = jwtService;
+        this.mongoTemplate = mongoTemplate;
+    }
+
+    public AuthService(
+            AdminRepository adminRepository,
+            OwnerRepository ownerRepository,
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService
+    ) {
+        this(adminRepository, ownerRepository, passwordEncoder, jwtService, null);
+    }
 
     public AuthLoginResult login(LoginRequest request) {
         if (request == null || request.getEmail() == null || request.getPassword() == null) {
@@ -61,22 +88,22 @@ public class AuthService {
 
             if (!passwordEncoder.matches(password, admin.getPassword())) {
                 int failedAttempts = admin.getFailedLoginAttempts() + 1;
-                admin.setFailedLoginAttempts(failedAttempts);
+                Long nextLockedUntil = admin.getLockedUntil();
                 if (failedAttempts >= 5) {
-                    admin.setLockedUntil(now + (15 * 60 * 1000L));
-                    admin.setFailedLoginAttempts(0);
+                    nextLockedUntil = now + (15 * 60 * 1000L);
+                    failedAttempts = 0;
                 }
-                adminRepository.save(admin);
+                updateLoginLockState(admin.getId(), admin.getPassword(), null, failedAttempts, nextLockedUntil, Admin.class, false);
                 throw new BadCredentialsException("Invalid email or password");
             }
 
-            admin.setFailedLoginAttempts(0);
-            admin.setLockedUntil(null);
-            adminRepository.save(admin);
+            if (!updateLoginLockState(admin.getId(), admin.getPassword(), null, 0, null, Admin.class, true)) {
+                throw new BadCredentialsException("Invalid email or password");
+            }
 
             String normalizedEmail = admin.getEmail().trim().toLowerCase();
             String accessToken = jwtService.generateToken(normalizedEmail, 0L);
-            logger.info("Admin login successful: {}", normalizedEmail);
+            logger.info("Admin login successful for id {}", admin.getId());
             return new AuthLoginResult(accessToken, normalizedEmail, "ADMIN");
         }
 
@@ -95,23 +122,65 @@ public class AuthService {
 
         if (!passwordEncoder.matches(password, owner.getPassword())) {
             int failedAttempts = owner.getFailedLoginAttempts() + 1;
-            owner.setFailedLoginAttempts(failedAttempts);
+            Long nextLockedUntil = owner.getLockedUntil();
             if (failedAttempts >= 5) {
-                owner.setLockedUntil(now + (15 * 60 * 1000L));
-                owner.setFailedLoginAttempts(0);
+                nextLockedUntil = now + (15 * 60 * 1000L);
+                failedAttempts = 0;
             }
-            ownerRepository.save(owner);
+            updateLoginLockState(owner.getId(), owner.getPassword(), owner.getTokenVersion(), failedAttempts, nextLockedUntil, Owner.class, false);
             throw new BadCredentialsException("Invalid email or password");
         }
 
-        owner.setFailedLoginAttempts(0);
-        owner.setLockedUntil(null);
-        ownerRepository.save(owner);
+        if (!updateLoginLockState(owner.getId(), owner.getPassword(), owner.getTokenVersion(), 0, null, Owner.class, true)) {
+            // Account password, active flag, email verification, or tokenVersion changed during BCrypt check.
+            throw new BadCredentialsException("Invalid email or password");
+        }
 
         String normalizedEmail = owner.getEmail().trim().toLowerCase();
         String accessToken = jwtService.generateToken(normalizedEmail, owner.getTokenVersion());
-        logger.info("Owner login successful: {}", normalizedEmail);
+        logger.info("Owner login successful for id {}", owner.getId());
         return new AuthLoginResult(accessToken, normalizedEmail, "OWNER");
+    }
+
+    private boolean updateLoginLockState(
+            String id,
+            String expectedPasswordHash,
+            Long expectedTokenVersion,
+            int failedAttempts,
+            Long lockedUntil,
+            Class<?> entityClass,
+            boolean requireVerifiedAndActive
+    ) {
+        if (mongoTemplate == null || id == null || id.isBlank()) {
+            logger.warn("Skipping login lock-state update because persistence template is unavailable");
+            return !requireVerifiedAndActive;
+        }
+        Criteria guard = Criteria.where("_id").is(id).and("password").is(expectedPasswordHash);
+        if (requireVerifiedAndActive) {
+            guard = guard.and("active").is(true);
+            if (entityClass == Owner.class) {
+                guard = guard.and("emailVerified").is(true);
+            }
+        }
+        Criteria finalCriteria = guard;
+        if (expectedTokenVersion != null) {
+            Criteria tvCriteria = expectedTokenVersion == 0L
+                    ? new Criteria().orOperator(
+                            Criteria.where("tokenVersion").is(0L),
+                            Criteria.where("tokenVersion").is(null)
+                    )
+                    : Criteria.where("tokenVersion").is(expectedTokenVersion);
+            finalCriteria = new Criteria().andOperator(guard, tvCriteria);
+        }
+        Update update = new Update().set("failedLoginAttempts", failedAttempts);
+        if (lockedUntil == null) {
+            update.unset("lockedUntil");
+        } else {
+            update.set("lockedUntil", lockedUntil);
+        }
+        com.mongodb.client.result.UpdateResult result =
+                mongoTemplate.updateFirst(Query.query(finalCriteria), update, entityClass);
+        return result != null && result.getMatchedCount() > 0;
     }
 
     public OwnerProfileResponse getOwnerProfile(String email) {
@@ -132,7 +201,8 @@ public class AuthService {
                 owner.getRole(),
                 owner.getWhatsappNumber(),
                 owner.getVerificationStatus(),
-                owner.getVerificationRejectionReason()
+                owner.getVerificationRejectionReason(),
+                owner.getPendingEmail()
         );
     }
 }
