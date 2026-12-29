@@ -272,3 +272,24 @@ export const MAJOR_LOCALITIES = POPULAR_AREAS.filter(
 export const COLLEGE_HUBS = POPULAR_AREAS.filter(
   (area) => area.type === 'college_hub'
 );
+
+export function getAreaSeoPath(area: PopularArea): string {
+  return `/bhopal/pg-in-${area.slug}`;
+}
+
+export function getAreaBySlug(rawSlug: string): PopularArea | undefined {
+  const normalized = rawSlug.trim().toLowerCase();
+  const stripped = normalized.startsWith('pg-in-')
+    ? normalized.slice('pg-in-'.length)
+    : normalized;
+  return POPULAR_AREAS.find((area) => area.slug.toLowerCase() === stripped);
+}
+
+export function getAreaSearchQuery(area: PopularArea): string {
+  try {
+    const url = new URL(area.href, 'https://studentpg.in');
+    return url.searchParams.get('q') || area.name;
+  } catch {
+    return area.name;
+  }
+}

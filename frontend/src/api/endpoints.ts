@@ -93,6 +93,15 @@ export const BACKEND_ENDPOINTS = {
 
     PGS: "/api/admin/pgs",
 
+    BY_ID: (id: string) =>
+      `/api/admin/pgs/${encodeURIComponent(id)}`,
+
+    PUBLISH_PG: (id: string) =>
+      `/api/admin/pgs/${encodeURIComponent(id)}/publish`,
+
+    FEATURED_PG: (id: string) =>
+      `/api/admin/pgs/${encodeURIComponent(id)}/featured`,
+
     APPROVE_PG: (id: string) =>
       `/api/admin/pgs/${encodeURIComponent(id)}/approve`,
 
@@ -100,9 +109,6 @@ export const BACKEND_ENDPOINTS = {
       `/api/admin/pgs/${encodeURIComponent(id)}/reject`,
 
     SUGGESTIONS: "/api/admin/pgs/suggestions",
-
-    BY_ID: (id: string) =>
-      `/api/admin/pgs/${encodeURIComponent(id)}`,
 
     OWNER_VERIFICATIONS: "/api/admin/owner-verifications",
 
@@ -114,22 +120,6 @@ export const BACKEND_ENDPOINTS = {
 
     REJECT_OWNER_VERIFICATION: (id: string) =>
       `/api/admin/owner-verifications/${encodeURIComponent(id)}/reject`,
-  },
-
-  /* =========================================================
-   * NOTIFICATIONS
-   * ========================================================= */
-
-  NOTIFICATIONS: {
-    ALL: "/api/notifications",
-
-    UNREAD_COUNT: "/api/notifications/unread-count",
-
-    MARK_READ: (id: string) =>
-      `/api/notifications/${encodeURIComponent(id)}/read`,
-
-    DELETE: (id: string) =>
-      `/api/notifications/${encodeURIComponent(id)}`,
   },
 
   /* =========================================================

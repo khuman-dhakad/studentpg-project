@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Image from 'next/image';
 import { Phone, Mail, MapPin, Send, ChevronDown, ChevronUp, Lock } from 'lucide-react';
+import { BackButton } from '@/components/common/BackButton';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
 import { BACKEND_API_URL } from '@/constants/config';
 import { useEffect } from 'react';
@@ -96,7 +97,10 @@ export default function ContactUsPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-50/50 py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-12 antialiased">
+    <div className="min-h-[100dvh] bg-white py-6 pb-24 sm:py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-8 sm:space-y-12 antialiased">
+      <div>
+        <BackButton fallbackHref="/" />
+      </div>
       
       {/* HEADER & FORM CONTAINER */}
       <div className="grid lg:grid-cols-12 gap-8 items-start">
@@ -153,10 +157,10 @@ export default function ContactUsPage() {
           </div>
 
           {/* Trust Banner with Local Image */}
-          <div className="bg-slate-900 rounded-2xl p-5 text-white flex items-center justify-between gap-4 overflow-hidden relative shadow-md">
+          <div className="bg-[#F0FDF4] border border-emerald-200/80 rounded-2xl p-5 text-[#0F172A] flex items-center justify-between gap-4 overflow-hidden relative shadow-xs">
             <div className="space-y-1 z-10">
-              <span className="text-[10px] font-black tracking-widest uppercase text-emerald-400">YOUR TRUST, OUR PRIORITY</span>
-              <p className="text-xs font-medium text-slate-300 max-w-[220px] leading-relaxed">
+              <span className="text-[10px] font-black tracking-widest uppercase text-[#047857]">YOUR TRUST, OUR PRIORITY</span>
+              <p className="text-xs font-medium text-[#64748B] max-w-[220px] leading-relaxed">
                 Dedicated verification and support ensuring genuine student accommodations.
               </p>
             </div>
@@ -165,7 +169,7 @@ export default function ContactUsPage() {
                 src="/ContactUS.jpeg" 
                 alt="Support Illustration" 
                 fill 
-                className="object-cover rounded-xl"
+                className="object-cover rounded-xl border border-emerald-100"
               />
             </div>
           </div>

@@ -18,8 +18,9 @@ import {
   AlertTriangle, 
   XCircle, 
   RefreshCw, 
-  Mail 
+  Mail
 } from 'lucide-react';
+import { BackButton } from '@/components/common/BackButton';
 
 export default function TermsOfOwnerPage() {
   const [activeSection, setActiveSection] = useState('1');
@@ -50,8 +51,11 @@ export default function TermsOfOwnerPage() {
   };
 
   return (
-    <main className="min-h-screen bg-slate-50/50 py-8 sm:py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto space-y-8">
+    <main className="min-h-screen bg-slate-50/50 py-8 pb-24 sm:py-12 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto space-y-6 sm:space-y-8">
+        <div>
+          <BackButton fallbackHref="/" />
+        </div>
 
         {/* HERO BANNER SECTION */}
         <div className="bg-white rounded-3xl p-6 sm:p-10 border border-slate-200/80 shadow-xs grid lg:grid-cols-12 gap-6 items-center">

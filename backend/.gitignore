@@ -43,7 +43,19 @@ src/main/resources/application-local.properties
 .env
 .env.*
 !.env.example
-.env.example
+!src/test/resources/.env.properties
+
+# Keys, certificates & credential dumps
+*.pem
+*.key
+*.p12
+*.jks
+*.pfx
+*credentials*.json
+serviceAccount*.json
+*.jsonl
+*.dump
+*.bak
 report.docs
 ROADMAP.md
 SECURITY_FIXES_REPORT.md

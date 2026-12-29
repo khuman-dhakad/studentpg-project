@@ -10,7 +10,7 @@ import {
   SlidersHorizontal,
   Loader2,
   X,
-  Users,
+  ShieldCheck,
 } from 'lucide-react';
 import { useGetSearchSuggestionsQuery } from '@/features/pg-listing/api/pgApi';
 import type { PGSuggestion } from '@/types/pg.types';
@@ -72,18 +72,23 @@ export function MarketplaceHero() {
   };
 
   return (
-    <section className="relative w-full bg-gradient-to-b from-[#F0FDF4]/70 via-[#F8FAFC]/50 to-white pt-4 sm:pt-6 pb-6 sm:pb-8 border-b border-slate-100/80 overflow-hidden">
+    <section
+      className="relative w-full pt-5 sm:pt-7 pb-6 sm:pb-8 border-b border-[#E2E8F0]/70 overflow-hidden"
+      style={{
+        background: 'radial-gradient(ellipse 90% 80% at 20% 0%, #F0FDF4 0%, #FFFFFF 68%)',
+      }}
+    >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative">
 
-        {/* Mobile Upper-Right Student Visual (integrated seamlessly into background) */}
-        <div className="absolute top-0 right-0 w-[38%] min-[400px]:w-[42%] max-w-[210px] aspect-[1024/682] pointer-events-none opacity-85 sm:opacity-100 lg:hidden z-0 overflow-hidden">
+        {/* Mobile Upper-Right Student Visual (hidden on ultra-narrow <380px screens to prevent clipping) */}
+        <div className="hidden min-[380px]:block absolute top-0 right-0 w-[34%] sm:w-[40%] max-w-[190px] aspect-[1024/682] pointer-events-none opacity-85 sm:opacity-100 lg:hidden z-0 overflow-hidden">
           <Image
             src="/hero-student.png"
             alt="StudentPG Accommodation in Bhopal"
-            width={210}
-            height={140}
+            width={190}
+            height={127}
             priority
-            sizes="(max-width: 640px) 210px, 240px"
+            sizes="(max-width: 640px) 150px, 190px"
             className="w-full h-auto object-contain object-right-top"
           />
         </div>
@@ -94,31 +99,31 @@ export function MarketplaceHero() {
           {/* Left Column: Trust Badge, Headline, Subtitle, Search, Quick Filters */}
           <div className="w-full lg:max-w-xl xl:max-w-2xl">
 
-            {/* 1. Trust Badge */}
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50/90 border border-indigo-100/80 px-3 py-1 text-xs font-semibold text-indigo-900 shadow-2xs mb-3">
-              <Users className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
-              <span>Trusted by 50,000+ Students</span>
+            {/* 1. Factual Trust Badge */}
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] border border-emerald-200/80 px-3 py-1 text-[11px] min-[360px]:text-xs font-bold text-[#047857] shadow-2xs mb-3 max-w-full">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#059669] shrink-0" />
+              <span className="truncate">100% Brokerage-Free • Bhopal</span>
             </div>
 
             {/* 2. Headline */}
-            <h1 className="text-xl min-[360px]:text-2xl sm:text-3xl md:text-4xl lg:text-[40px] font-black text-slate-900 tracking-tight leading-[1.18] max-w-[74%] min-[400px]:max-w-[80%] min-[540px]:max-w-none">
+            <h1 className="text-xl min-[360px]:text-2xl sm:text-3xl md:text-4xl lg:text-[42px] font-black text-[#0F172A] tracking-tight leading-[1.16] min-[380px]:max-w-[76%] min-[540px]:max-w-none">
               Find Your Perfect <br />
               <span className="text-[#059669]">Student Accommodation</span>
             </h1>
 
             {/* 3. Subtitle */}
-            <p className="mt-1.5 sm:mt-2 text-[11px] min-[360px]:text-xs sm:text-sm font-medium text-slate-600 leading-relaxed max-w-[78%] min-[480px]:max-w-[85%] lg:max-w-lg">
+            <p className="mt-2 sm:mt-2.5 text-xs sm:text-sm font-medium text-[#64748B] leading-relaxed min-[380px]:max-w-[78%] min-[480px]:max-w-[85%] lg:max-w-lg">
               Verified PGs. Real Photos. No Brokerage. <br />
               A Safe, Comfortable &amp; Hassle-Free Stay.
             </p>
 
-            {/* 4. Search Bar (Full Width across bottom of hero) */}
+            {/* 4. Pill Search Bar */}
             <div
               ref={searchContainerRef}
-              className="relative mt-5 w-full rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm transition-all focus-within:border-emerald-600 focus-within:ring-4 focus-within:ring-emerald-500/10"
+              className="relative mt-5 w-full rounded-full border border-[#E2E8F0] bg-white p-1.5 shadow-[0_4px_20px_rgba(15,23,42,0.05)] transition-all focus-within:border-[#059669] focus-within:ring-4 focus-within:ring-[#059669]/10"
             >
-              <div className="flex items-center gap-2 px-2">
-                <Search className="h-5 w-5 text-slate-400 shrink-0" />
+              <div className="flex items-center gap-2 pl-2.5 sm:pl-3.5">
+                <Search className="h-4 w-4 sm:h-5 sm:w-5 text-[#64748B] shrink-0" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -139,7 +144,7 @@ export function MarketplaceHero() {
                     }
                   }}
                   placeholder="Search locality, area or landmark..."
-                  className="w-full bg-transparent py-2.5 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 outline-none"
+                  className="w-full min-w-0 bg-transparent py-2 text-xs sm:text-sm font-medium text-[#0F172A] placeholder:text-[#64748B] outline-none"
                   aria-label="Search locality, area or landmark in Bhopal"
                 />
 
@@ -150,7 +155,7 @@ export function MarketplaceHero() {
                       setSearchQuery('');
                       setShowSuggestions(false);
                     }}
-                    className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 mr-1 cursor-pointer"
+                    className="p-1 rounded-full text-[#64748B] hover:text-[#0F172A] hover:bg-slate-100 mr-0.5 cursor-pointer"
                     aria-label="Clear search query"
                   >
                     <X className="h-4 w-4" />
@@ -158,13 +163,13 @@ export function MarketplaceHero() {
                 )}
 
                 {isFetching && (
-                  <Loader2 className="h-4 w-4 animate-spin text-emerald-600 shrink-0 mr-1" />
+                  <Loader2 className="h-4 w-4 animate-spin text-[#059669] shrink-0 mr-1" />
                 )}
 
                 <button
                   type="button"
                   onClick={() => handleSearchSubmit()}
-                  className="rounded-xl bg-[#047857] hover:bg-emerald-800 active:scale-98 px-3.5 min-[360px]:px-5 py-2 min-[360px]:py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs transition-all shrink-0 cursor-pointer"
+                  className="rounded-full bg-[#047857] hover:bg-[#059669] active:scale-[0.98] px-4 min-[360px]:px-6 py-2 min-[360px]:py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs transition-all shrink-0 cursor-pointer"
                 >
                   Search
                 </button>
@@ -207,16 +212,7 @@ export function MarketplaceHero() {
             </div>
 
             {/* 5. Quick Action Filter Pills */}
-            <div className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-              <button
-                type="button"
-                onClick={() => router.push('/search')}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:border-emerald-300 hover:bg-emerald-50/50 hover:text-emerald-800 transition-all shrink-0 cursor-pointer"
-              >
-                <MapPin className="h-3.5 w-3.5 text-emerald-600" />
-                <span>Near Me</span>
-              </button>
-
+            <div className="mt-3 flex flex-wrap items-center gap-2 pb-1">
               <button
                 type="button"
                 onClick={() => {

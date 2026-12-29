@@ -38,14 +38,61 @@ class AuthRateLimitingFilterTest {
     }
 
     @Test
-    @DisplayName("Trusted proxy remote address extracts first client IP from X-Forwarded-For")
+    @DisplayName("Trusted proxy chain walks X-Forwarded-For right-to-left and returns first untrusted client IP")
     void testTrustedProxyExtractsClientIp() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRemoteAddr("127.0.0.1");
-        request.addHeader("X-Forwarded-For", "203.0.113.195, 10.0.0.2");
+        request.addHeader("X-Forwarded-For", "192.0.2.99, 203.0.113.195, 10.0.0.1");
 
         String resolvedIp = filter.resolveClientIp(request);
         assertEquals("203.0.113.195", resolvedIp);
+    }
+
+    @Test
+    @DisplayName("Untrusted RFC1918 private peer is not blindly trusted and ignores X-Forwarded-For")
+    void testUntrustedPrivateIpIgnoresForwardedHeader() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("10.9.9.9");
+        request.addHeader("X-Forwarded-For", "203.0.113.195");
+
+        assertEquals("10.9.9.9", filter.resolveClientIp(request));
+    }
+
+    @Test
+    @DisplayName("Rotating spoofed leftmost X-Forwarded-For values cannot bypass rate limiting")
+    void testSpoofedLeftmostXffStillHitsRateLimit() throws ServletException, IOException {
+        FilterChain chain = mock(FilterChain.class);
+        String realClient = "198.51.100.77";
+
+        for (int i = 0; i < 3; i++) {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/login");
+            request.setRemoteAddr("127.0.0.1");
+            request.addHeader("X-Forwarded-For", "203.0.113." + (i + 1) + ", " + realClient + ", 10.0.0.1");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilterInternal(request, response, chain);
+            assertEquals(200, response.getStatus());
+        }
+
+        MockHttpServletRequest blockedRequest = new MockHttpServletRequest("POST", "/api/auth/login");
+        blockedRequest.setRemoteAddr("127.0.0.1");
+        blockedRequest.addHeader("X-Forwarded-For", "203.0.113.250, " + realClient + ", 10.0.0.1");
+        MockHttpServletResponse blockedResponse = new MockHttpServletResponse();
+        filter.doFilterInternal(blockedRequest, blockedResponse, chain);
+
+        assertEquals(429, blockedResponse.getStatus());
+        assertNotNull(blockedResponse.getHeader("Retry-After"));
+        verify(chain, times(3)).doFilter(any(HttpServletRequest.class), any(HttpServletResponse.class));
+    }
+
+    @Test
+    @DisplayName("Multiple X-Forwarded-For headers are evaluated right-to-left")
+    void testMultipleXffHeadersEvaluatedRightToLeft() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("127.0.0.1");
+        request.addHeader("X-Forwarded-For", "203.0.113.10");
+        request.addHeader("X-Forwarded-For", "198.51.100.42, 10.0.0.1");
+
+        assertEquals("198.51.100.42", filter.resolveClientIp(request));
     }
 
     @Test

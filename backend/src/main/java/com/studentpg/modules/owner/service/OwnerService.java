@@ -18,6 +18,7 @@ import com.studentpg.security.jwt.JwtService;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.mail.MailException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -98,7 +99,7 @@ public class OwnerService {
                 normalizeEmail(authentication.getName());
 
         Owner owner =
-                ownerRepository.findByEmail(email)
+                ownerRepository.findByEmailIgnoreCase(email)
                         .orElse(null);
 
         if (owner == null) {
@@ -136,7 +137,7 @@ public class OwnerService {
         throw new IllegalStateException("Email already exists");
     }
 
-    Owner existingOwner = ownerRepository.findByEmail(email).orElse(null);
+    Owner existingOwner = ownerRepository.findByEmailIgnoreCase(email).orElse(null);
     if (existingOwner != null && existingOwner.isEmailVerified()) {
         throw new IllegalStateException("Email already exists");
     }
@@ -153,9 +154,11 @@ public class OwnerService {
 
     owner.setEmail(email);
 
-    owner.setPhone(
-            request.getPhone().trim()
-    );
+    if (request.getPhone() != null && !request.getPhone().isBlank()) {
+        owner.setPhone(request.getPhone().trim());
+    } else if (existingOwner == null) {
+        owner.setPhone(null);
+    }
 
     if (request.getWhatsappNumber() != null
             && !request.getWhatsappNumber().isBlank()) {
@@ -202,7 +205,7 @@ public class OwnerService {
             throw new IllegalArgumentException("Email is required");
         }
         String email = normalizeEmail(rawEmail);
-        Owner owner = ownerRepository.findByEmail(email).orElse(null);
+        Owner owner = ownerRepository.findByEmailIgnoreCase(email).orElse(null);
         if (owner == null) {
             return "If an unverified account exists with this email, a new verification code has been sent.";
         }
@@ -248,7 +251,7 @@ public class OwnerService {
         String email = normalizeEmail(request.getEmail());
         String otp = request.getOtp() == null ? "" : request.getOtp().trim();
 
-        Owner owner = ownerRepository.findByEmail(email).orElse(null);
+        Owner owner = ownerRepository.findByEmailIgnoreCase(email).orElse(null);
         if (owner == null) {
             return "Invalid verification request.";
         }
@@ -276,6 +279,15 @@ public class OwnerService {
         ownerRepository.save(owner);
 
         return "Email verified successfully. You can now log in.";
+    }
+
+    public Owner getVerifiedOwnerForSession(String rawEmail) {
+        String email = normalizeEmail(rawEmail);
+        Owner owner = ownerRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (owner == null || !owner.isEmailVerified() || !owner.isActive()) {
+            return null;
+        }
+        return owner;
     }
 
     // =========================================================
@@ -352,7 +364,11 @@ public class OwnerService {
 
                 owner.setVerificationLegalName(legalName);
                 owner.setVerificationDocumentType(documentType);
-                owner.setVerificationDocumentNumber(documentNumber);
+                owner.setVerificationDocumentNumber(
+                        "AADHAAR".equalsIgnoreCase(documentType)
+                                ? com.studentpg.common.util.AadhaarUtils.mask(documentNumber)
+                                : documentNumber
+                );
                 owner.setVerificationDocumentData(null);
                 owner.setVerificationDocumentContentType(contentType);
                 owner.setVerificationDocumentFilename(document.getOriginalFilename() == null
@@ -373,25 +389,11 @@ public class OwnerService {
         }
 
         private void validateDocumentNumber(String documentType, String documentNumber) {
-                String pattern = switch (documentType) {
-                        case "AADHAAR" -> "\\d{12}";
-                        case "PAN" -> "[A-Z]{5}\\d{4}[A-Z]";
-                        case "PASSPORT" -> "[A-Z]\\d{7}";
-                        case "DRIVING_LICENSE" -> "[A-Z]{2}\\d{2}\\d{4}\\d{7}";
-                        case "VOTER_ID" -> "[A-Z]{3}\\d{7}";
-                        default -> throw new IllegalArgumentException("Please select a supported identity document.");
-                };
-
-                if (!documentNumber.matches(pattern)) {
-                        String format = switch (documentType) {
-                                case "AADHAAR" -> "12 digits";
-                                case "PAN" -> "5 letters, 4 digits, then 1 letter (example: ABCDE1234F)";
-                                case "PASSPORT" -> "1 letter followed by 7 digits";
-                                case "DRIVING_LICENSE" -> "2 state letters, 2 digits, 4 year digits, then 7 digits";
-                                case "VOTER_ID" -> "3 letters followed by 7 digits";
-                                default -> "the correct format";
-                        };
-                        throw new IllegalArgumentException("Invalid " + documentType.replace('_', ' ') + " number. Use " + format + ".");
+                if (!"AADHAAR".equals(documentType)) {
+                        throw new IllegalArgumentException("Only Aadhaar verification is supported.");
+                }
+                if (!documentNumber.matches("\\d{12}")) {
+                        throw new IllegalArgumentException("Invalid AADHAAR number. Use 12 digits.");
                 }
         }
 
@@ -415,6 +417,10 @@ public class OwnerService {
     // UPDATE PROFILE
     // =========================================================
 
+    @org.springframework.cache.annotation.CacheEvict(
+            value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+            allEntries = true
+    )
     public String updateMyProfile(
             UpdateOwnerProfileRequest request
     ) {
@@ -424,22 +430,57 @@ public class OwnerService {
 
         String newEmail =
                 normalizeEmail(request.getEmail());
+        boolean emailChanged = !newEmail.equalsIgnoreCase(owner.getEmail());
+
+        if (emailChanged && adminRepository.existsByEmailIgnoreCase(newEmail)) {
+            throw new DuplicateKeyException("Email already exists");
+        }
 
         Owner existingOwner =
-                ownerRepository.findByEmail(newEmail).orElse(null);
+                ownerRepository.findByEmailIgnoreCase(newEmail).orElse(null);
 
         if (existingOwner != null
                 && !existingOwner.getId()
                 .equals(owner.getId())) {
+            throw new DuplicateKeyException("Email already exists");
+        }
 
-            return "Email already exists";
+        if (emailChanged) {
+            long now = System.currentTimeMillis();
+            String otp = generateOtp();
+            String otpHash = hashOtp(otp);
+
+            try {
+                emailService.sendRegistrationOtpEmail(newEmail, otp);
+            } catch (Exception ex) {
+                logger.error("Email change OTP send failed for owner {} -> {}. Error: {}",
+                        owner.getId(), newEmail, ex.getMessage(), ex);
+                throw new IllegalStateException(
+                        "Unable to send verification OTP email. Please try again in a moment.",
+                        ex
+                );
+            }
+
+            owner.setEmail(newEmail);
+            owner.setEmailVerified(false);
+            owner.setActive(false);
+            owner.setTokenVersion(owner.getTokenVersion() + 1);
+            owner.setRegistrationOtpHash(otpHash);
+            owner.setRegistrationOtpExpiry(now + OTP_VALID_MILLIS);
+            owner.setLastOtpSentAt(now);
+            if (owner.getOtpWindowStart() == null || now - owner.getOtpWindowStart() >= OTP_WINDOW_MILLIS) {
+                owner.setOtpWindowStart(now);
+                owner.setOtpRequestCount(1);
+            } else {
+                owner.setOtpRequestCount(owner.getOtpRequestCount() + 1);
+            }
+        } else {
+            owner.setEmail(newEmail);
         }
 
         owner.setName(
                 request.getName().trim()
         );
-
-        owner.setEmail(newEmail);
 
         owner.setPhone(
                 request.getPhone().trim()
@@ -452,6 +493,9 @@ public class OwnerService {
 
         ownerRepository.save(owner);
 
+        if (emailChanged) {
+            return "Profile updated. Please verify your new email address and log in again.";
+        }
         return "Profile updated successfully";
     }
 
@@ -506,7 +550,7 @@ public class OwnerService {
             normalizeEmail(request.getEmail());
 
     Owner owner =
-            ownerRepository.findByEmail(email)
+            ownerRepository.findByEmailIgnoreCase(email)
                     .orElse(null);
 
     if (owner == null) {
@@ -611,7 +655,7 @@ public class OwnerService {
                 normalizeEmail(request.getEmail());
 
         Owner owner =
-                ownerRepository.findByEmail(email).orElse(null);
+                ownerRepository.findByEmailIgnoreCase(email).orElse(null);
 
         if (owner == null) {
             return "Invalid password reset request.";

@@ -32,7 +32,7 @@ export default function AdminLogoutButton() {
        * After successful logout,
        * go to login page
        */
-      router.replace(ROUTES.OWNER.LOGIN);
+      router.replace(ROUTES.ADMIN.LOGIN);
 
       /*
        * Refresh server-side auth state

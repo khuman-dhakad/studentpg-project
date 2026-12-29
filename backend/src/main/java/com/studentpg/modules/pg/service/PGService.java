@@ -1,11 +1,15 @@
 package com.studentpg.modules.pg.service;
 
+import com.studentpg.common.exception.ResourceNotFoundException;
+import com.studentpg.common.util.AadhaarUtils;
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.entity.VerificationStatus;
 import com.studentpg.modules.owner.repository.OwnerRepository;
 import com.studentpg.modules.pg.entity.PG;
 import com.studentpg.modules.pg.entity.PGImage;
+import com.studentpg.modules.pg.entity.PropertyType;
+import com.studentpg.modules.pg.entity.RoomPriceEntry;
 import com.studentpg.modules.pg.repository.PGRepository;
 import org.springframework.data.mongodb.core.geo.GeoJsonPoint;
 import org.springframework.cache.annotation.CacheEvict;
@@ -109,7 +113,7 @@ public class PGService {
     public String addPG(PG pg) {
 
         if (pg == null) {
-            return "PG data is required.";
+            throw new IllegalArgumentException("PG data is required.");
         }
 
         Owner owner = getAuthenticatedOwner();
@@ -122,12 +126,8 @@ public class PGService {
             throw new SecurityException("Account is disabled.");
         }
 
-                if (owner.getVerificationStatus() != VerificationStatus.VERIFIED) {
-                        throw new IllegalStateException("Please verify yourself, then list your PG.");
-                }
-
         if (owner.getId() == null || owner.getId().isBlank()) {
-            return "Authenticated owner not found.";
+            throw new SecurityException("Authenticated owner not found.");
         }
         /*
          * NEVER TRUST ownerId FROM FRONTEND
@@ -138,6 +138,12 @@ public class PGService {
         pg.setId(null);
 
         normalizeAndValidateLocation(pg);
+        normalizeAndValidatePropertyAndPricing(pg);
+        applyWriteOnlyOnboardingFields(owner, pg);
+
+        // Owners can never self-promote listings in V1
+        pg.setFeatured(false);
+        pg.setFeaturedUntil(null);
 
         /*
          * NEW PG ALWAYS REQUIRES APPROVAL
@@ -151,12 +157,12 @@ ApprovalStatus.PENDING
 
 
         /*
-         * MINIMUM 5 IMAGES
+         * MINIMUM 3 IMAGES
          */
 
-        if (pg.getImages() == null || pg.getImages().size() < 5
+        if (pg.getImages() == null || pg.getImages().size() < 3
         ) {
-            return "At least 5 images are required.";
+            throw new IllegalArgumentException("At least 3 images are required.");
         }
 
 
@@ -237,7 +243,7 @@ ApprovalStatus.PENDING
     ) {
 
         if (updatedPG == null) {
-            return "PG data is required.";
+            throw new IllegalArgumentException("PG data is required.");
         }
 
 
@@ -263,7 +269,7 @@ if (!owner.isActive()) {
                 .orElse(null);
 
         if (existingPG == null) {
-            throw new IllegalArgumentException("PG not found.");
+            throw new ResourceNotFoundException("PG not found.");
         }
 
 
@@ -278,6 +284,8 @@ if (!owner.isActive()) {
            throw new SecurityException("Access denied.");       
         }
 
+
+        normalizeAndValidatePropertyAndPricing(updatedPG);
 
         /*
          * ========================================================
@@ -296,15 +304,15 @@ if (!owner.isActive()) {
         /*
          * ========================================================
          * STEP 2
-         * MINIMUM 5 IMAGES
+         * MINIMUM 3 IMAGES
          * ========================================================
          */
 
         if (
                 updatedPG.getImages() == null
-                        || updatedPG.getImages().size() < 5
+                        || updatedPG.getImages().size() < 3
         ) {
-            return "At least 5 images are required.";
+            throw new IllegalArgumentException("At least 3 images are required.");
         }
 
 
@@ -333,6 +341,14 @@ if (!owner.isActive()) {
 
         existingPG.setCategory(
                 updatedPG.getCategory()
+        );
+
+        existingPG.setPropertyType(
+                updatedPG.getPropertyType()
+        );
+
+        existingPG.setRoomPricing(
+                updatedPG.getRoomPricing()
         );
 
 
@@ -467,6 +483,90 @@ if (!owner.isActive()) {
      * ============================================================
      */
 
+    private void normalizeAndValidatePropertyAndPricing(PG pg) {
+        if (pg.getPropertyType() == null) {
+            pg.setPropertyType(PropertyType.PG);
+        }
+
+        java.util.List<RoomPriceEntry> entries = pg.getRoomPricing();
+        if (entries != null && !entries.isEmpty()) {
+            java.util.Set<RoomType> seen = new java.util.HashSet<>();
+            java.math.BigDecimal minRent = null;
+            for (RoomPriceEntry entry : entries) {
+                if (entry == null || entry.getRoomType() == null) {
+                    throw new IllegalArgumentException("Each room pricing entry must specify a valid room type.");
+                }
+                if (entry.getRent() == null || entry.getRent().compareTo(java.math.BigDecimal.ZERO) <= 0) {
+                    throw new IllegalArgumentException("Room rent must be greater than zero.");
+                }
+                if (!seen.add(entry.getRoomType())) {
+                    throw new IllegalArgumentException("Duplicate room type in roomPricing: " + entry.getRoomType());
+                }
+                if (minRent == null || entry.getRent().compareTo(minRent) < 0) {
+                    minRent = entry.getRent();
+                }
+            }
+            if (minRent != null) {
+                pg.setRent(minRent);
+            }
+            if (pg.getRoomType() == null) {
+                pg.setRoomType(entries.get(0).getRoomType());
+            }
+        } else if (pg.getRent() == null || pg.getRent().compareTo(java.math.BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Rent or roomPricing must include at least one positive rent amount.");
+        }
+    }
+
+    private void applyWriteOnlyOnboardingFields(Owner owner, PG pg) {
+        String contactPhone = pg.getContactPhone();
+        String confirmPhone = pg.getConfirmContactPhone();
+        String aadhaar = pg.getAadhaarNumber();
+
+        boolean ownerModified = false;
+
+        if ((contactPhone != null && !contactPhone.isBlank()) || (confirmPhone != null && !confirmPhone.isBlank())) {
+            String cleanPhone = contactPhone == null ? "" : contactPhone.replaceAll("\\D", "");
+            String cleanConfirm = confirmPhone == null ? "" : confirmPhone.replaceAll("\\D", "");
+            if (cleanPhone.length() == 12 && cleanPhone.startsWith("91")) {
+                cleanPhone = cleanPhone.substring(2);
+            }
+            if (cleanConfirm.length() == 12 && cleanConfirm.startsWith("91")) {
+                cleanConfirm = cleanConfirm.substring(2);
+            }
+            if (!cleanPhone.matches("^[6-9]\\d{9}$")) {
+                throw new IllegalArgumentException("Please enter a valid 10-digit Indian mobile number.");
+            }
+            if (!cleanPhone.equals(cleanConfirm)) {
+                throw new IllegalArgumentException("Contact number and confirm mobile number must match.");
+            }
+            owner.setPhone(cleanPhone);
+            if (owner.getWhatsappNumber() == null || owner.getWhatsappNumber().isBlank()) {
+                owner.setWhatsappNumber(cleanPhone);
+            }
+            ownerModified = true;
+        }
+
+        if (aadhaar != null && !aadhaar.isBlank()) {
+            if (!AadhaarUtils.isValid(aadhaar)) {
+                throw new IllegalArgumentException("Aadhaar number must contain exactly 12 digits.");
+            }
+            if (owner.getVerificationStatus() != VerificationStatus.VERIFIED) {
+                owner.setVerificationDocumentType("AADHAAR");
+                owner.setVerificationDocumentNumber(AadhaarUtils.mask(aadhaar));
+                ownerModified = true;
+            }
+        }
+
+        if (ownerModified) {
+            ownerRepository.save(owner);
+        }
+
+        // Never leave write-only onboarding fields populated on the PG object
+        pg.setContactPhone(null);
+        pg.setConfirmContactPhone(null);
+        pg.setAadhaarNumber(null);
+    }
+
     private void normalizeAndValidateLocation(PG pg) {
         if (pg == null) {
             return;
@@ -561,6 +661,24 @@ if (!owner.isActive()) {
                 !Objects.equals(
                         oldPG.getCategory(),
                         newPG.getCategory()
+                )
+        ) {
+            return true;
+        }
+
+        if (
+                !Objects.equals(
+                        oldPG.getPropertyType() == null ? PropertyType.PG : oldPG.getPropertyType(),
+                        newPG.getPropertyType() == null ? PropertyType.PG : newPG.getPropertyType()
+                )
+        ) {
+            return true;
+        }
+
+        if (
+                !Objects.equals(
+                        oldPG.getRoomPricing() == null ? java.util.List.of() : oldPG.getRoomPricing(),
+                        newPG.getRoomPricing() == null ? java.util.List.of() : newPG.getRoomPricing()
                 )
         ) {
             return true;
@@ -752,13 +870,26 @@ if (!owner.isActive()) {
 if (!owner.isActive()) {
     throw new SecurityException("Account is disabled.");
 }
-        if (
-                !pgRepository.existsByIdAndOwnerId(
-                        id,
-                        owner.getId()
-                )
-        ) {
-            return "PG not found or access denied.";
+        PG existingPG = pgRepository
+                .findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
+
+        if (!owner.getId().equals(existingPG.getOwnerId())) {
+            throw new SecurityException("Access denied.");
+        }
+
+        if (cloudinaryService != null && existingPG.getImages() != null) {
+            for (PGImage img : existingPG.getImages()) {
+                if (img != null && img.getPublicId() != null && !img.getPublicId().isBlank()) {
+                    try {
+                        cloudinaryService.deleteImage(img.getPublicId());
+                    } catch (Exception ex) {
+                        org.slf4j.LoggerFactory.getLogger(PGService.class)
+                                .warn("Failed to delete Cloudinary image {} for PG {}: {}",
+                                        img.getPublicId(), id, ex.getMessage());
+                    }
+                }
+            }
         }
 
         pgRepository.deleteByIdAndOwnerId(
@@ -850,7 +981,7 @@ if (!owner.isActive()) {
                 images == null
                         || images.length == 0
         ) {
-            return "At least one image is required.";
+            throw new IllegalArgumentException("At least one image is required.");
         }
 
 
@@ -859,7 +990,7 @@ if (!owner.isActive()) {
                 .orElse(null);
 
         if (pg == null) {
-            throw new IllegalArgumentException("PG not found.");
+            throw new ResourceNotFoundException("PG not found.");
         }
 
 
@@ -872,14 +1003,14 @@ if (!owner.isActive()) {
 
 
         if (pg.getImages() == null) {
-            return "PG image collection is not initialized.";
+            throw new IllegalStateException("PG image collection is not initialized.");
         }
 
 
         /*
          * IMPORTANT:
          *
-         * Your requirement is minimum 5.
+         * Your requirement is minimum 3.
          *
          * There is NO maximum 3 here.
          */
@@ -889,7 +1020,7 @@ if (!owner.isActive()) {
                         + images.length
                         > 10
         ) {
-            return "A PG can have a maximum of 10 images.";
+            throw new IllegalArgumentException("A PG can have a maximum of 10 images.");
         }
 
 
@@ -899,7 +1030,7 @@ if (!owner.isActive()) {
 
 
             if (!com.studentpg.common.util.ImageValidator.isValidImage(image)) {
-                return "Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.";
+                throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.");
             }
 
 
@@ -927,20 +1058,20 @@ if (!owner.isActive()) {
      *
      * Owner can delete images one by one.
      *
-     * We DO NOT enforce minimum 5 here.
+     * We DO NOT enforce minimum 3 here.
      *
      * Why?
      *
      * Example:
      *
-     * Existing: 5
+     * Existing: 3
      * Delete 1
-     * Current: 4
+     * Current: 2
      *
      * Owner should now be able to upload
      * a replacement image before final update.
      *
-     * Final minimum 5 validation happens in updatePG().
+     * Final minimum 3 validation happens in updatePG().
      * ============================================================
      */
 
@@ -964,7 +1095,7 @@ if (!owner.isActive()) {
                 .orElse(null);
 
         if (pg == null) {
-            throw new IllegalArgumentException("PG not found.");
+            throw new ResourceNotFoundException("PG not found.");
         }
 
 
@@ -980,7 +1111,7 @@ if (!owner.isActive()) {
                 pg.getImages() == null
                         || pg.getImages().isEmpty()
         ) {
-            return "No images found.";
+            throw new ResourceNotFoundException("No images found.");
         }
 
 
@@ -999,7 +1130,7 @@ if (!owner.isActive()) {
 
 
         if (imageToDelete == null) {
-            return "Image not found.";
+            throw new ResourceNotFoundException("Image not found.");
         }
 
 
@@ -1055,7 +1186,7 @@ if (!owner.isActive()) {
         .findById(id)
         .orElseThrow(
                 () ->
-                        new IllegalArgumentException(
+                        new ResourceNotFoundException(
                                 "PG not found."
                         )
         );
@@ -1102,7 +1233,7 @@ if (!owner.isActive()) {
                 .orElse(null);
 
         if (pg == null) {
-            throw new IllegalArgumentException("PG not found.");
+            throw new ResourceNotFoundException("PG not found.");
         }
 
 
@@ -1129,12 +1260,12 @@ if (!owner.isActive()) {
 
 
         if (existingImage == null) {
-            return "Image not found.";
+            throw new ResourceNotFoundException("Image not found.");
         }
 
 
         if (!com.studentpg.common.util.ImageValidator.isValidImage(newImage)) {
-            return "Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.";
+            throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.");
         }
 
 

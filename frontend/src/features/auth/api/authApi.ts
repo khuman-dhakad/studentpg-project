@@ -90,6 +90,8 @@ export interface SessionProfile {
 
   phone?: string;
 
+  whatsappNumber?: string;
+
   profileImageUrl?: string;
   verificationStatus?: 'NOT_VERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
   verificationRejectionReason?: string | null;
@@ -309,7 +311,6 @@ export const authApi =
             CACHE_TAGS.OWNER_LISTINGS,
             CACHE_TAGS.ADMIN_STATS,
             CACHE_TAGS.ADMIN_PENDING,
-            CACHE_TAGS.NOTIFICATIONS,
           ],
 
           }),

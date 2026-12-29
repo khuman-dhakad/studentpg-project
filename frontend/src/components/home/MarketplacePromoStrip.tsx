@@ -27,10 +27,10 @@ const TRUST_BENEFITS = [
     bgColor: 'bg-blue-50 border-blue-100',
   },
   {
-    title: 'Trusted by Students',
+    title: 'Student-First Platform',
     icon: GraduationCap,
     iconColor: 'text-amber-600',
-    bgColor: 'bg-amber-50 border-amber-100',
+    bgColor: 'bg-[#FFFBEB] border-amber-100',
   },
 ] as const;
 

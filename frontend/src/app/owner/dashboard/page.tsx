@@ -14,6 +14,7 @@ export default function OwnerDashboardPage() {
   const [listings, setListings] = useState<PG[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'ALL' | 'APPROVED' | 'PENDING' | 'REJECTED'>('ALL');
   const [showAll, setShowAll] = useState(false);
 
   const { data: session } = useSessionQuery();
@@ -26,7 +27,7 @@ export default function OwnerDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(BACKEND_ENDPOINTS.PGS.OWNER_LISTINGS);
+      const response = await fetch(`${BACKEND_ENDPOINTS.PGS.OWNER_LISTINGS}?size=50`);
       if (!response.ok) {
         throw new Error('Failed to fetch listings');
       }
@@ -49,14 +50,19 @@ export default function OwnerDashboardPage() {
     const total = listings.length;
     const approved = listings.filter((p) => p.approvalStatus === 'APPROVED').length;
     const pending = listings.filter((p) => p.approvalStatus === 'PENDING').length;
-    return { total, approved, pending };
+    const rejected = listings.filter((p) => p.approvalStatus === 'REJECTED').length;
+    return { total, approved, pending, rejected };
   }, [listings]);
 
+  const filteredListings = useMemo(() => {
+    if (activeTab === 'ALL') return listings;
+    return listings.filter((p) => p.approvalStatus === activeTab);
+  }, [listings, activeTab]);
+
   const displayedListings = useMemo(() => {
-    if (showAll) return listings;
-    // Show top 3 by default on mobile/desktop, or all if showAll is true
-    return listings.slice(0, 3);
-  }, [listings, showAll]);
+    if (showAll) return filteredListings;
+    return filteredListings.slice(0, 6);
+  }, [filteredListings, showAll]);
 
   const handleDeleteListing = async (id: string) => {
     try {
@@ -103,10 +109,16 @@ export default function OwnerDashboardPage() {
         </div>
       </div>
 
-      {/* STATISTICS CARDS — EXACTLY THREE (Section 3.D) */}
+      {/* STATISTICS CARDS / QUICK FILTERS */}
       <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
         {/* Card 1: Total Listings */}
-        <div className="rounded-[18px] sm:rounded-[22px] bg-[#e8f8f2] border border-emerald-100/80 p-3 sm:p-4 text-center transition-all hover:border-emerald-200">
+        <button
+          type="button"
+          onClick={() => setActiveTab('ALL')}
+          className={`rounded-[18px] sm:rounded-[22px] bg-[#e8f8f2] border p-3 sm:p-4 text-center transition-all cursor-pointer ${
+            activeTab === 'ALL' ? 'border-[#059669] ring-2 ring-[#059669]/20' : 'border-emerald-100/80 hover:border-emerald-200'
+          }`}
+        >
           <Home className="mx-auto h-5 w-5 text-[#059669]" />
           <p className="mt-1 text-[10px] sm:text-xs font-bold text-slate-600">
             Total Listings
@@ -114,10 +126,16 @@ export default function OwnerDashboardPage() {
           <div className="mt-0.5 text-xl sm:text-2xl font-black text-[#059669]">
             {loading ? '…' : stats.total}
           </div>
-        </div>
+        </button>
 
         {/* Card 2: Approved */}
-        <div className="rounded-[18px] sm:rounded-[22px] bg-[#e8f8f2] border border-emerald-100/80 p-3 sm:p-4 text-center transition-all hover:border-emerald-200">
+        <button
+          type="button"
+          onClick={() => setActiveTab('APPROVED')}
+          className={`rounded-[18px] sm:rounded-[22px] bg-[#e8f8f2] border p-3 sm:p-4 text-center transition-all cursor-pointer ${
+            activeTab === 'APPROVED' ? 'border-[#059669] ring-2 ring-[#059669]/20' : 'border-emerald-100/80 hover:border-emerald-200'
+          }`}
+        >
           <CheckCircle2 className="mx-auto h-5 w-5 text-[#059669]" />
           <p className="mt-1 text-[10px] sm:text-xs font-bold text-slate-600">
             Approved
@@ -125,43 +143,74 @@ export default function OwnerDashboardPage() {
           <div className="mt-0.5 text-xl sm:text-2xl font-black text-[#059669]">
             {loading ? '…' : stats.approved}
           </div>
-        </div>
+        </button>
 
         {/* Card 3: Pending */}
-        <div className="rounded-[18px] sm:rounded-[22px] bg-[#fef4ea] border border-orange-100/80 p-3 sm:p-4 text-center transition-all hover:border-orange-200">
+        <button
+          type="button"
+          onClick={() => setActiveTab('PENDING')}
+          className={`rounded-[18px] sm:rounded-[22px] bg-[#fef4ea] border p-3 sm:p-4 text-center transition-all cursor-pointer ${
+            activeTab === 'PENDING' ? 'border-amber-500 ring-2 ring-amber-500/20' : 'border-orange-100/80 hover:border-orange-200'
+          }`}
+        >
           <Clock className="mx-auto h-5 w-5 text-amber-500" />
           <p className="mt-1 text-[10px] sm:text-xs font-bold text-slate-600">
-            Pending
+            Pending Listings
           </p>
           <div className="mt-0.5 text-xl sm:text-2xl font-black text-amber-500">
             {loading ? '…' : stats.pending}
           </div>
-        </div>
+        </button>
       </div>
 
-      {/* ADD NEW PG BUTTON (Section 3.E) */}
+      {/* ADD LISTING BUTTON */}
       <div>
         <Link
           href={ROUTES.OWNER.ADD_PG}
           className="flex w-full items-center justify-center gap-1.5 rounded-[18px] sm:rounded-[20px] bg-[#059669] hover:bg-[#047857] py-3.5 sm:py-4 text-sm font-bold text-white shadow-xs transition-all active:scale-[0.99]"
         >
           <Plus className="h-4 w-4 stroke-[2.8]" />
-          <span>Add New PG</span>
+          <span>Add Listing</span>
           <span className="text-sm">→</span>
         </Link>
       </div>
 
-      {/* YOUR LISTINGS SECTION (Section 3.F) */}
+      {/* YOUR LISTINGS SECTION */}
       <div className="space-y-3 sm:space-y-3.5 pt-1">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base sm:text-lg font-black tracking-tight text-slate-900">
-            Your Listings
-          </h2>
-          {listings.length > 3 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base sm:text-lg font-black tracking-tight text-slate-900">
+              Your Listings
+            </h2>
+            <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 text-[11px] font-bold">
+              {([
+                { key: 'ALL' as const, label: `All (${stats.total})` },
+                { key: 'PENDING' as const, label: `Pending (${stats.pending})` },
+                { key: 'APPROVED' as const, label: `Approved (${stats.approved})` },
+                ...(stats.rejected > 0
+                  ? [{ key: 'REJECTED' as const, label: `Rejected (${stats.rejected})` }]
+                  : []),
+              ] satisfies Array<{ key: 'ALL' | 'APPROVED' | 'PENDING' | 'REJECTED'; label: string }>).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`rounded-lg px-2.5 py-1 transition-colors cursor-pointer ${
+                    activeTab === tab.key
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {filteredListings.length > 6 && (
             <button
               type="button"
               onClick={() => setShowAll((prev) => !prev)}
-              className="text-xs font-bold text-[#059669] hover:text-[#047857] transition-colors"
+              className="text-xs font-bold text-[#059669] hover:text-[#047857] transition-colors cursor-pointer"
             >
               {showAll ? 'Show Less' : 'View All →'}
             </button>
@@ -188,7 +237,7 @@ export default function OwnerDashboardPage() {
             <button
               type="button"
               onClick={loadListings}
-              className="mt-3 inline-flex rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+              className="mt-3 inline-flex rounded-xl bg-[#047857] px-4 py-2 text-xs font-bold text-white hover:bg-[#059669]"
             >
               Retry
             </button>
@@ -201,20 +250,26 @@ export default function OwnerDashboardPage() {
             <Info className="mx-auto mb-3 h-10 w-10 text-slate-300" />
             <h4 className="text-sm font-bold text-slate-800">No listings yet</h4>
             <p className="mt-1 text-xs text-slate-500">
-              Click &quot;+ Add New PG&quot; above to list your first student accommodation in Bhopal.
+              Click &quot;Add Listing&quot; above to list your first student accommodation in Bhopal.
             </p>
             <Link
               href={ROUTES.OWNER.ADD_PG}
               className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#059669] px-4 py-2 text-xs font-bold text-white hover:bg-[#047857]"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Create Listing</span>
+              <span>Add Listing</span>
             </Link>
           </div>
         )}
 
         {/* LISTING CARDS */}
-        {!loading && !error && listings.length > 0 && (
+        {!loading && !error && listings.length > 0 && filteredListings.length === 0 && (
+          <div className="mx-auto my-4 rounded-[20px] border border-dashed border-slate-200 bg-white p-6 text-center text-xs font-semibold text-slate-500">
+            No {activeTab.toLowerCase()} listings yet.
+          </div>
+        )}
+
+        {!loading && !error && filteredListings.length > 0 && (
           <div className="space-y-3 sm:space-y-3.5">
             {displayedListings.map((pg) => (
               <OwnerListingCard

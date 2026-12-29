@@ -13,17 +13,11 @@ interface OwnerVerificationModalProps {
 
 const acceptedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
 
-function validateDocumentNumber(documentType: string, value: string) {
-  const documentNumber = value.replace(/[\s-]/g, '').toUpperCase();
-  const formats: Record<string, { pattern: RegExp; message: string }> = {
-    AADHAAR: { pattern: /^\d{12}$/, message: 'Aadhaar number must contain exactly 12 digits.' },
-    PAN: { pattern: /^[A-Z]{5}\d{4}[A-Z]$/, message: 'PAN must be 5 letters, 4 digits, then 1 letter (example: ABCDE1234F).' },
-    PASSPORT: { pattern: /^[A-Z]\d{7}$/, message: 'Passport number must be 1 letter followed by 7 digits.' },
-    DRIVING_LICENSE: { pattern: /^[A-Z]{2}\d{2}\d{4}\d{7}$/, message: 'Driving licence must contain the state code, 2 digits, 4 year digits, and 7 digits.' },
-    VOTER_ID: { pattern: /^[A-Z]{3}\d{7}$/, message: 'Voter ID must be 3 letters followed by 7 digits.' },
-  };
-  const format = formats[documentType];
-  return format && !format.pattern.test(documentNumber) ? format.message : null;
+function validateAadhaarNumber(value: string) {
+  const documentNumber = value.replace(/[\s-]/g, '');
+  return /^\d{12}$/.test(documentNumber)
+    ? null
+    : 'Aadhaar number must contain exactly 12 digits.';
 }
 
 function getSubmissionError(error: unknown) {
@@ -46,8 +40,8 @@ export function OwnerVerificationModal({
   onClose,
 }: OwnerVerificationModalProps) {
   const [legalName, setLegalName] = useState('');
-  const [documentType, setDocumentType] = useState('AADHAAR');
   const [documentNumber, setDocumentNumber] = useState('');
+  const documentType = 'AADHAAR';
   const [document, setDocument] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitVerification, { isLoading }] = useSubmitOwnerVerificationMutation();
@@ -68,7 +62,7 @@ export function OwnerVerificationModal({
       setError('Enter your full legal name using letters, spaces, dots, apostrophes, or hyphens only.');
       return;
     }
-    const numberError = validateDocumentNumber(documentType, documentNumber);
+    const numberError = validateAadhaarNumber(documentNumber);
     if (numberError) {
       setError(numberError);
       return;
@@ -121,9 +115,10 @@ export function OwnerVerificationModal({
         {status !== 'PENDING' && <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <label className="block text-sm font-bold text-slate-700">Full legal name<input required maxLength={100} value={legalName} onChange={(event) => setLegalName(event.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none focus:border-emerald-500" /></label>
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block text-sm font-bold text-slate-700">Document type<select value={documentType} onChange={(event) => { setDocumentType(event.target.value); setError(null); }} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 outline-none focus:border-emerald-500"><option value="AADHAAR">Aadhaar</option><option value="PAN">PAN</option><option value="PASSPORT">Passport</option><option value="DRIVING_LICENSE">Driving licence</option><option value="VOTER_ID">Voter ID</option></select></label>
-            <label className="block text-sm font-bold text-slate-700">Document number<input required minLength={4} maxLength={40} value={documentNumber} onChange={(event) => setDocumentNumber(event.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none focus:border-emerald-500" /></label>
+            <label className="block text-sm font-bold text-slate-700">Document type<input type="text" readOnly value="Aadhaar Card" className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-slate-600 cursor-not-allowed" /></label>
+            <label className="block text-sm font-bold text-slate-700">Aadhaar number<input required inputMode="numeric" minLength={12} maxLength={14} placeholder="12-digit Aadhaar number" value={documentNumber} onChange={(event) => setDocumentNumber(event.target.value.replace(/[^\d\s-]/g, '').slice(0, 14))} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none focus:border-emerald-500" /></label>
           </div>
+          <p className="text-xs font-medium text-slate-500">Your Aadhaar number is stored masked (XXXX-XXXX-1234) and is visible only to admins for verification.</p>
           <label className="block rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm font-bold text-slate-700"><span className="flex items-center gap-2"><FileCheck2 className="h-4 w-4 text-emerald-600" />Upload identity document</span><input required type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(event) => setDocument(event.target.files?.[0] ?? null)} className="mt-3 block w-full text-xs font-medium text-slate-500" /><span className="mt-2 block text-xs font-medium text-slate-400">PDF, JPG or PNG up to 5 MB. Stored privately for admin review.</span></label>
           {error && <p role="alert" className="text-sm font-semibold text-rose-600">{error}</p>}
           <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end"><button type="button" onClick={onClose} className="h-11 rounded-xl px-4 text-sm font-bold text-slate-500 hover:bg-slate-50">Maybe Later</button><button disabled={isLoading} type="submit" className="h-11 rounded-xl bg-emerald-600 px-5 text-sm font-black text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60">{isLoading ? 'Submitting...' : 'Verify Now'}</button></div>

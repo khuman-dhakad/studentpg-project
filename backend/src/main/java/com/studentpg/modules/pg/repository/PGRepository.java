@@ -60,6 +60,12 @@ ApprovalStatus approvalStatus
             Pageable pageable
     );
 
+    @Query("{ 'approvalStatus': ?0, 'ownerId': { $in: ?1 }, 'published': { $ne: false } }")
+    Page<PG> findByApprovalStatusAndOwnerIdIn(
+            ApprovalStatus approvalStatus,
+            List<String> ownerIds,
+            Pageable pageable
+    );
 
     Optional<PG> findByIdAndApprovalStatus(
             String id,
@@ -79,6 +85,13 @@ ApprovalStatus approvalStatus
             Pageable pageable
     );
 
+    @Query("{ 'approvalStatus': ?0, 'city': ?1, 'ownerId': { $in: ?2 }, 'published': { $ne: false } }")
+    Page<PG> findByApprovalStatusAndCityAndOwnerIdIn(
+            ApprovalStatus approvalStatus,
+            String city,
+            List<String> ownerIds,
+            Pageable pageable
+    );
 
     Page<PG> findByApprovalStatusAndGender(
             ApprovalStatus approvalStatus,
@@ -86,10 +99,25 @@ ApprovalStatus approvalStatus
             Pageable pageable
     );
 
+    @Query("{ 'approvalStatus': ?0, 'gender': ?1, 'ownerId': { $in: ?2 }, 'published': { $ne: false } }")
+    Page<PG> findByApprovalStatusAndGenderAndOwnerIdIn(
+            ApprovalStatus approvalStatus,
+            Gender gender,
+            List<String> ownerIds,
+            Pageable pageable
+    );
 
     Page<PG> findByApprovalStatusAndRentLessThanEqual(
             ApprovalStatus approvalStatus,
             BigDecimal rent,
+            Pageable pageable
+    );
+
+    @Query("{ 'approvalStatus': ?0, 'rent': { $lte: ?1 }, 'ownerId': { $in: ?2 }, 'published': { $ne: false } }")
+    Page<PG> findByApprovalStatusAndRentLessThanEqualAndOwnerIdIn(
+            ApprovalStatus approvalStatus,
+            BigDecimal rent,
+            List<String> ownerIds,
             Pageable pageable
     );
 
@@ -132,6 +160,9 @@ ApprovalStatus approvalStatus
     long countByApprovalStatus(
             ApprovalStatus approvalStatus
     );
+
+    @Query(value = "{ 'isFeatured': true }", count = true)
+    long countByIsFeaturedTrue();
 
     @Query(value = "{ 'images.publicId': ?0 }", exists = true)
     boolean existsByImagesPublicId(String publicId);

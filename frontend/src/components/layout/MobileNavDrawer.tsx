@@ -13,8 +13,6 @@ import {
   Bed,
   BedDouble,
   Users2,
-  Heart,
-  Clock,
   Settings,
   HelpCircle,
   ChevronRight,
@@ -111,18 +109,6 @@ export function MobileNavDrawer({ isOpen, onClose }: MobileNavDrawerProps) {
       href: '/search?roomType=Double',
       icon: Users2,
       iconColor: 'text-purple-500',
-    },
-    {
-      label: 'Saved',
-      href: '/search?saved=true',
-      icon: Heart,
-      iconColor: 'text-slate-700',
-    },
-    {
-      label: 'Recent Searches',
-      href: '/search',
-      icon: Clock,
-      iconColor: 'text-slate-700',
     },
   ];
 
@@ -242,7 +228,7 @@ export function MobileNavDrawer({ isOpen, onClose }: MobileNavDrawerProps) {
             <div className="mt-2 space-y-1 text-[11px] font-semibold text-slate-600">
               <div className="flex items-center gap-1.5">
                 <Check className="h-3.5 w-3.5 text-[#059669] shrink-0" />
-                <span>Reach thousands of students</span>
+                <span>Reach students across Bhopal</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <Check className="h-3.5 w-3.5 text-[#059669] shrink-0" />
@@ -256,7 +242,7 @@ export function MobileNavDrawer({ isOpen, onClose }: MobileNavDrawerProps) {
 
             {/* List Your PG CTA Button */}
             <Link
-              href={ROUTES.OWNER.REGISTER}
+              href={ROUTES.OWNER.ENTRY}
               onClick={onClose}
               className="mt-3 inline-flex items-center gap-1 rounded-xl bg-[#047857] hover:bg-emerald-800 active:scale-98 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition-all cursor-pointer"
             >

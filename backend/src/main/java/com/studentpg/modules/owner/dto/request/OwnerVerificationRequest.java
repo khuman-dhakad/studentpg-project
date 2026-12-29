@@ -15,11 +15,11 @@ public class OwnerVerificationRequest {
     private String legalName;
 
     @NotBlank
-    @Pattern(regexp = "PAN|PASSPORT|DRIVING_LICENSE|VOTER_ID|AADHAAR", message = "Unsupported document type")
+    @Pattern(regexp = "AADHAAR", message = "Only Aadhaar verification is supported")
     private String documentType;
 
     @NotBlank
-    @Size(min = 4, max = 40)
-    @Pattern(regexp = "[A-Za-z0-9 -]+", message = "Document number contains invalid characters")
+    @Size(min = 12, max = 16)
+    @Pattern(regexp = "[0-9 -]+", message = "Aadhaar number must contain 12 digits")
     private String documentNumber;
 }

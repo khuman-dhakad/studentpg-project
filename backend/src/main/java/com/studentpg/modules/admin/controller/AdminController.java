@@ -126,6 +126,14 @@ public ResponseEntity<Page<PG>> getPGs(
      *
      * GET /api/admin/pgs/pending
      */
+@PostMapping
+public ResponseEntity<PG> createPG(
+        @Valid @RequestBody PG pg
+) {
+    return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+            .body(adminService.createPG(pg));
+}
+
 @GetMapping("/{id}")
 public ResponseEntity<PG> getPGById(
         @PathVariable String id
@@ -136,15 +144,47 @@ public ResponseEntity<PG> getPGById(
     );
 }
 
+@PutMapping("/{id}")
+public ResponseEntity<PG> updatePG(
+        @PathVariable String id,
+        @Valid @RequestBody PG pg
+) {
+    return ResponseEntity.ok(
+            adminService.updatePG(id, pg)
+    );
+}
 
+@PatchMapping("/{id}/publish")
+public ResponseEntity<PG> setPublished(
+        @PathVariable String id,
+        @RequestBody Map<String, Boolean> body
+) {
+    Boolean published = body != null ? body.get("published") : null;
+    if (published == null) {
+        throw new IllegalArgumentException("published boolean field is required.");
+    }
+    return ResponseEntity.ok(adminService.setPublished(id, published));
+}
+
+@PatchMapping("/{id}/featured")
+public ResponseEntity<PG> setFeatured(
+        @PathVariable String id,
+        @RequestBody Map<String, Boolean> body
+) {
+    Boolean featured = body != null ? body.get("featured") : null;
+    if (featured == null) {
+        throw new IllegalArgumentException("featured boolean field is required.");
+    }
+    return ResponseEntity.ok(adminService.setFeatured(id, featured));
+}
 
 @DeleteMapping("/{id}")
-public ResponseEntity<String> deletePG(
+public ResponseEntity<Map<String, String>> deletePG(
         @PathVariable String id
 ) {
 
     return ResponseEntity.ok(
-            adminService.deletePG(id)
+            Map.of("message", adminService.deletePG(id))
     );
 }
 
@@ -187,7 +227,7 @@ public ResponseEntity<Page<PG>> getPendingPGs(
      */
 
     @RequestMapping(value = "/{id}/approve", method = {RequestMethod.PATCH, RequestMethod.PUT})
-    public ResponseEntity<String> approvePG(
+    public ResponseEntity<Map<String, String>> approvePG(
 
             @PathVariable
             String id
@@ -195,11 +235,7 @@ public ResponseEntity<Page<PG>> getPendingPGs(
     ) {
 
         return ResponseEntity.ok(
-
-                adminService.approvePG(
-                        id
-                )
-
+                Map.of("message", adminService.approvePG(id))
         );
     }
 
@@ -219,7 +255,7 @@ public ResponseEntity<Page<PG>> getPendingPGs(
      */
 
     @RequestMapping(value = "/{id}/reject", method = {RequestMethod.PATCH, RequestMethod.POST})
-    public ResponseEntity<String> rejectPG(
+    public ResponseEntity<Map<String, String>> rejectPG(
 
             @PathVariable
             String id,
@@ -231,15 +267,7 @@ public ResponseEntity<Page<PG>> getPendingPGs(
     ) {
 
         return ResponseEntity.ok(
-
-                adminService.rejectPG(
-
-                        id,
-
-                        request.getReason()
-
-                )
-
+                Map.of("message", adminService.rejectPG(id, request.getReason()))
         );
     }
 

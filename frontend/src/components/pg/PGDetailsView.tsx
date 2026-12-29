@@ -12,7 +12,6 @@ import { PGRoomPricing } from '@/components/pg/PGRoomPricing';
 import type { PG, PGImage } from '@/types/pg.types';
 import {
   ArrowLeft,
-  Heart,
   Share2,
   MapPin,
   ArrowRight,
@@ -22,7 +21,6 @@ import {
   Utensils,
   Snowflake,
   Car,
-  ShieldCheck,
   BatteryCharging,
   WashingMachine,
   GraduationCap,
@@ -47,42 +45,8 @@ export function PGDetailsView({ listing }: PGDetailsViewProps) {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [isGalleryModalOpen, setIsGalleryModalOpen] = useState(false);
 
-  // 2. Favorite State (local persistence)
-  const [isFavorited, setIsFavorited] = useState(false);
+  // 2. Toast State
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem('studentpg_favorites');
-      if (stored) {
-        const ids: string[] = JSON.parse(stored);
-        if (ids.includes(listing.id)) {
-          setIsFavorited(true);
-        }
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }, [listing.id]);
-
-  const toggleFavorite = () => {
-    try {
-      const stored = localStorage.getItem('studentpg_favorites');
-      let ids: string[] = stored ? JSON.parse(stored) : [];
-      if (ids.includes(listing.id)) {
-        ids = ids.filter((id) => id !== listing.id);
-        setIsFavorited(false);
-        showToast('Removed from saved list');
-      } else {
-        ids.push(listing.id);
-        setIsFavorited(true);
-        showToast('Saved to your favorites');
-      }
-      localStorage.setItem('studentpg_favorites', JSON.stringify(ids));
-    } catch {
-      setIsFavorited((prev) => !prev);
-    }
-  };
 
   // 3. Share Action
   const handleShare = async () => {
@@ -179,11 +143,6 @@ export function PGDetailsView({ listing }: PGDetailsViewProps) {
       icon: Car,
     },
     {
-      label: '24x7 Security',
-      available: listing.powerBackup || true, // baseline student security
-      icon: ShieldCheck,
-    },
-    {
       label: 'Power Backup',
       available: listing.powerBackup,
       icon: BatteryCharging,
@@ -197,25 +156,39 @@ export function PGDetailsView({ listing }: PGDetailsViewProps) {
 
   const displayedAmenities = allAmenities.filter((a) => a.available).slice(0, 5);
 
-  // 7. Room Types & Pricing Logic
-  const baseRent = typeof listing.rent === 'number' ? listing.rent : null;
-  const roomTypesData = baseRent === null ? [] : [
-    {
-      type: 'Single Room',
-      rent: Math.round(baseRent * 1.25),
-      image: rawImages[0]?.url,
-    },
-    {
-      type: listing.roomType ? `${listing.roomType} Sharing` : 'Double Sharing',
-      rent: baseRent,
-      image: rawImages[1]?.url,
-    },
-    {
-      type: 'Triple Sharing',
-      rent: Math.round(baseRent * 0.82),
-      image: rawImages[2]?.url,
-    },
-  ];
+  // 7. Room Types & Pricing Logic (genuine persisted database values only — no multipliers)
+  const roomTypeLabels: Record<string, string> = {
+    SINGLE: 'Single Room',
+    DOUBLE: 'Double Sharing',
+    TRIPLE: 'Triple Sharing',
+    FOUR_SHARING: 'Four Sharing',
+  };
+
+  const formatRoomType = (value?: string) => {
+    if (!value) return 'Room';
+    const key = value.toUpperCase();
+    return roomTypeLabels[key] || value.replace(/_/g, ' ');
+  };
+
+  const persistedPricing = Array.isArray(listing.roomPricing)
+    ? listing.roomPricing.filter((entry) => entry && typeof entry.rent === 'number' && entry.rent > 0)
+    : [];
+
+  const roomTypesData = persistedPricing.length > 0
+    ? persistedPricing.map((entry, idx) => ({
+        type: formatRoomType(entry.roomType),
+        rent: entry.rent,
+        image: rawImages[idx % Math.max(rawImages.length, 1)]?.url,
+      }))
+    : typeof listing.rent === 'number' && listing.rent > 0
+      ? [
+          {
+            type: formatRoomType(listing.roomType),
+            rent: listing.rent,
+            image: rawImages[0]?.url,
+          },
+        ]
+      : [];
 
   // Lightbox navigation
   const nextImage = useCallback(() => {
@@ -248,7 +221,7 @@ export function PGDetailsView({ listing }: PGDetailsViewProps) {
   const isVerified = listing.approvalStatus === 'APPROVED';
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 antialiased pb-28 md:pb-32">
+    <div className="min-h-screen bg-slate-50 text-slate-900 antialiased pb-40 md:pb-32">
       {/* =========================================================
           A. COMPACT HEADER (Matches Reference Top Navbar)
       ========================================================== */}
@@ -275,21 +248,8 @@ export function PGDetailsView({ listing }: PGDetailsViewProps) {
             <StudentPGLogo className="h-7 w-auto" />
           </Link>
 
-          {/* Actions: Favorite & Share */}
+          {/* Actions: Share */}
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={toggleFavorite}
-              aria-label={isFavorited ? 'Remove from favorites' : 'Save to favorites'}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
-            >
-              <Heart
-                className={`h-5 w-5 transition-colors ${
-                  isFavorited ? 'fill-rose-500 text-rose-500' : 'text-slate-700'
-                }`}
-              />
-            </button>
-
             <button
               type="button"
               onClick={handleShare}

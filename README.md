@@ -116,6 +116,34 @@ This starts the backend on `http://localhost:8080`.
 
 The API documentation is available at `http://localhost:8080/swagger-ui/index.html` once the backend is running.
 
+### MongoDB Atlas Production Index (Required when `MONGO_AUTO_INDEX=false`)
+
+Production runs with `MONGO_AUTO_INDEX=false`. Before launching on a fresh MongoDB Atlas database, create the weighted text index for the `pgs` collection in `mongosh` (matches the `@TextIndexed` fields in `PG.java` plus `landmark` for area searches):
+
+```javascript
+db.pgs.createIndex(
+  {
+    pgName: "text",
+    address: "text",
+    city: "text",
+    landmark: "text",
+    description: "text"
+  },
+  {
+    name: "pg_text_search_idx",
+    weights: {
+      pgName: 3,
+      address: 2,
+      city: 2,
+      landmark: 2,
+      description: 1
+    }
+  }
+);
+```
+
+*(If the text index is not yet created, `SearchService` automatically falls back to an escaped literal regex query so `/api/search` and `/bhopal/[slug]` do not return HTTP `500`.)*
+
 **3. Set up the frontend**
 
 In a separate terminal:

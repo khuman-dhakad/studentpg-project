@@ -5,7 +5,6 @@ export const CACHE_TAGS = {
   ADMIN_PENDING: 'AdminPending',
   ADMIN_STATS: 'AdminStats',
   PUBLIC_PGS: 'PublicPgs',
-  NOTIFICATIONS: 'Notifications',
 } as const;
 
 export type CacheTag =

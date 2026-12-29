@@ -58,7 +58,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/public/captcha").permitAll()
                         .requestMatchers("/api/public/**", "/api/student/**", "/api/search/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/api/owner/**", "/api/owners/**", "/api/notifications/**").hasRole("OWNER")
+                        .requestMatchers("/api/owner/**", "/api/owners/**").hasRole("OWNER")
                         .anyRequest().authenticated())
                 .exceptionHandling(exception -> exception.authenticationEntryPoint((request, response, authException) -> {
                     response.setStatus(401);

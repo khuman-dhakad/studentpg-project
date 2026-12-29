@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useLoginMutation } from '@/features/auth/api/authApi';
+import { useLoginMutation, useLogoutMutation } from '@/features/auth/api/authApi';
 import { ShieldCheck, Mail, Lock, ArrowRight, Loader2 } from 'lucide-react';
 
 export function AdminLoginForm() {
@@ -9,12 +9,25 @@ export function AdminLoginForm() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [adminLogin, { isLoading }] = useLoginMutation();
+  const [logout] = useLogoutMutation();
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
     try {
-      await adminLogin({ email: email.trim().toLowerCase(), password }).unwrap();
+      const result = await adminLogin({
+        email: email.trim().toLowerCase(),
+        password,
+      }).unwrap();
+      if (result?.role?.trim().toUpperCase() !== 'ADMIN') {
+        try {
+          await logout().unwrap();
+        } catch {
+          // Best-effort clear of non-admin session cookie
+        }
+        setError('This account is not authorized for admin access.');
+        return;
+      }
       window.location.href = '/admin';
     } catch {
       setError('Admin authorization failed. Invalid credentials or insufficient clearance.');

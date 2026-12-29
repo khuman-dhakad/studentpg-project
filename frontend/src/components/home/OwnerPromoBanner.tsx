@@ -10,7 +10,7 @@ export function OwnerPromoBanner() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
 
         {/* Soft Mint Banner Container matching Section 7 of Reference */}
-        <div className="relative overflow-hidden rounded-2xl border border-emerald-200/70 bg-[#E8F8F2] p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="relative overflow-hidden rounded-2xl border border-emerald-200/80 bg-[#F0FDF4] p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
 
           <div className="flex items-center gap-4 w-full sm:w-auto">
             {/* House Vector Illustration on Left */}
@@ -63,14 +63,14 @@ export function OwnerPromoBanner() {
                 Are you a PG Owner?
               </h3>
               <p className="mt-0.5 text-xs text-slate-600 font-medium leading-relaxed">
-                List your property and reach thousands of students across Bhopal.
+                List your property and connect directly with students searching in Bhopal.
               </p>
             </div>
           </div>
 
           {/* List Your PG CTA Button */}
           <Link
-            href={ROUTES.OWNER.REGISTER}
+            href={ROUTES.OWNER.ENTRY}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-1 rounded-xl bg-[#047857] hover:bg-emerald-800 active:scale-98 px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs transition-all shrink-0 cursor-pointer"
           >
             <span>List Your PG</span>

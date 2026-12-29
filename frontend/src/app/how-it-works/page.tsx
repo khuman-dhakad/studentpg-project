@@ -16,6 +16,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { ROUTES } from '@/constants/routes';
+import { BackButton } from '@/components/common/BackButton';
 
 export const metadata: Metadata = {
   title: 'How It Works',
@@ -79,7 +80,7 @@ export default function HowItWorksPage() {
     {
       num: '4',
       title: 'Go Live in Bhopal',
-      desc: 'Your property goes live and becomes discoverable to thousands of students.',
+      desc: 'Your property goes live and becomes discoverable to students searching across Bhopal.',
       icon: CheckCircle2,
     },
     {
@@ -91,8 +92,11 @@ export default function HowItWorksPage() {
   ];
 
   return (
-    <main className="min-h-screen bg-slate-50 py-8 sm:py-12 px-4 sm:px-6 lg:px-8 antialiased">
-      <div className="max-w-7xl mx-auto space-y-12 sm:space-y-16">
+    <main className="min-h-screen bg-slate-50 py-8 pb-24 sm:py-12 px-4 sm:px-6 lg:px-8 antialiased">
+      <div className="max-w-7xl mx-auto space-y-8 sm:space-y-16">
+        <div>
+          <BackButton fallbackHref="/" />
+        </div>
 
         {/* HERO SECTION */}
         <div className="bg-white rounded-3xl p-6 sm:p-12 border border-slate-200/80 shadow-xs grid lg:grid-cols-12 gap-8 items-center text-center lg:text-left">
@@ -170,17 +174,17 @@ export default function HowItWorksPage() {
                 <div key={idx} className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col items-center text-center relative group hover:border-emerald-300 hover:shadow-sm transition-all">
                   
                   {/* Step Badge */}
-                  <span className="w-6 h-6 bg-slate-900 text-white rounded-full text-[11px] font-black flex items-center justify-center mb-4 shadow-xs">
+                  <span className="w-6 h-6 bg-[#059669] text-white rounded-full text-[11px] font-black flex items-center justify-center mb-4 shadow-xs">
                     {step.num}
                   </span>
 
                   {/* Icon Circle */}
-                  <div className="p-3.5 rounded-2xl mb-3 bg-slate-50 text-slate-800 border border-slate-200">
+                  <div className="p-3.5 rounded-2xl mb-3 bg-[#ECFDF5] text-[#047857] border border-emerald-100">
                     <Icon className="w-5 h-5" />
                   </div>
 
-                  <h3 className="text-xs font-black text-slate-900 mb-1.5">{step.title}</h3>
-                  <p className="text-[11px] font-medium text-slate-500 leading-relaxed">{step.desc}</p>
+                  <h3 className="text-xs font-black text-[#0F172A] mb-1.5">{step.title}</h3>
+                  <p className="text-[11px] font-medium text-[#64748B] leading-relaxed">{step.desc}</p>
                 </div>
               );
             })}
@@ -188,7 +192,7 @@ export default function HowItWorksPage() {
         </section>
 
         {/* NEED HELP BANNER SECTION */}
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-xs relative overflow-hidden text-white">
+        <div className="bg-[#F0FDF4] border border-emerald-200/80 rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-xs relative overflow-hidden text-[#0F172A]">
           
           <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left z-10">
             {/* Need Help Illustration */}
@@ -198,13 +202,13 @@ export default function HowItWorksPage() {
                 alt="Need Help Illustration"
                 fill
                 priority
-                className="object-contain"
+                className="object-contain rounded-xl"
               />
             </div>
 
             <div className="space-y-1">
-              <h3 className="text-base sm:text-lg font-black text-white">Have questions or need assistance?</h3>
-              <p className="text-xs font-medium text-slate-300 max-w-md">
+              <h3 className="text-base sm:text-lg font-black text-[#0F172A]">Have questions or need assistance?</h3>
+              <p className="text-xs font-medium text-[#64748B] max-w-md">
                 Our support team is available to assist you with onboarding, student verification, or account inquiries.
               </p>
             </div>

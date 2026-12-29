@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { ChevronRight } from 'lucide-react';
-import type { PopularArea } from '@/data/popularAreas';
+import { getAreaSeoPath, type PopularArea } from '@/data/popularAreas';
 
 interface AreaCardProps {
   area: PopularArea;
@@ -12,7 +12,7 @@ interface AreaCardProps {
 export function AreaCard({ area, priority = false, className = '' }: AreaCardProps) {
   return (
     <Link
-      href={area.href}
+      href={getAreaSeoPath(area)}
       className={`group relative block h-28 sm:h-36 rounded-2xl overflow-hidden shadow-xs border border-slate-100 transition-all duration-300 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer ${className}`}
       aria-label={`Explore student PGs in ${area.name}`}
     >
@@ -34,8 +34,8 @@ export function AreaCard({ area, priority = false, className = '' }: AreaCardPro
         <span className="text-xs sm:text-sm font-black text-white leading-tight tracking-tight line-clamp-2 drop-shadow-xs">
           {area.name}
         </span>
-        <div className="flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-full bg-white/25 backdrop-blur-xs text-white group-hover:bg-white group-hover:text-slate-900 transition-colors">
-          <ChevronRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+        <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-[#0F172A] shadow-sm transition-transform duration-200 group-hover:scale-105 group-hover:bg-[#ECFDF5] group-hover:text-[#047857]">
+          <ChevronRight className="h-3.5 w-3.5 stroke-[2.5px]" />
         </div>
       </div>
     </Link>

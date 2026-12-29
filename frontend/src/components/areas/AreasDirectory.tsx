@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { AreaCard } from '@/components/home/AreaCard';
+import { BackButton } from '@/components/common/BackButton';
 import {
   POPULAR_AREAS,
   MAJOR_LOCALITIES,
@@ -53,12 +54,15 @@ export function AreasDirectory() {
       : filteredColleges.length;
 
   return (
-    <div className="w-full bg-white text-slate-800 antialiased pb-16 sm:pb-20">
+    <div className="w-full bg-white text-slate-800 antialiased pb-24 sm:pb-20">
       {/* =========================================================================
           HERO HEADER & BREADCRUMBS
           ========================================================================= */}
       <div className="border-b border-slate-100 bg-gradient-to-b from-slate-50/70 to-white py-6 sm:py-10">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="mb-3">
+            <BackButton fallbackHref="/" />
+          </div>
 
           {/* Breadcrumb Navigation */}
           <nav className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 mb-4" aria-label="Breadcrumb">
@@ -92,8 +96,8 @@ export function AreasDirectory() {
                 onClick={() => setActiveTab('all')}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   activeTab === 'all'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#047857] text-white shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
                 All Locations ({POPULAR_AREAS.length})
@@ -103,8 +107,8 @@ export function AreasDirectory() {
                 onClick={() => setActiveTab('localities')}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   activeTab === 'localities'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#047857] text-white shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
                 Major Areas ({MAJOR_LOCALITIES.length})
@@ -114,8 +118,8 @@ export function AreasDirectory() {
                 onClick={() => setActiveTab('colleges')}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   activeTab === 'colleges'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#047857] text-white shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
                 College Hubs ({COLLEGE_HUBS.length})

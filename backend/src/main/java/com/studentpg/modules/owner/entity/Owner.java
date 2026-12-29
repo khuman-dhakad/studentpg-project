@@ -41,7 +41,9 @@ public class Owner {
     private boolean active = true;
 
     private VerificationStatus verificationStatus = VerificationStatus.NOT_VERIFIED;
+    @JsonIgnore
     private String verificationLegalName;
+    @JsonIgnore
     private String verificationDocumentType;
     @JsonIgnore
     private String verificationDocumentNumber;
@@ -60,10 +62,15 @@ public class Owner {
     private String verificationDocumentFormat;
     @JsonIgnore
     private String verificationDocumentResourceType;
+    @JsonIgnore
     private java.time.Instant verificationSubmittedAt;
+    @JsonIgnore
     private java.time.Instant verificationReviewedAt;
+    @JsonIgnore
     private java.time.Instant verifiedAt;
+    @JsonIgnore
     private String verificationReviewedBy;
+    @JsonIgnore
     private String verificationRejectionReason;
 
     /*
@@ -81,6 +88,7 @@ public class Owner {
     private String registrationOtpHash;
     @JsonIgnore
     private Long registrationOtpExpiry;
+    @JsonIgnore
     private int resetOtpAttempts = 0;
 
     /*
@@ -94,8 +102,11 @@ public class Owner {
     /*
      * OTP spam protection
      */
+    @JsonIgnore
     private Long lastOtpSentAt;
+    @JsonIgnore
     private int otpRequestCount = 0;
+    @JsonIgnore
     private Long otpWindowStart;
 
     /*

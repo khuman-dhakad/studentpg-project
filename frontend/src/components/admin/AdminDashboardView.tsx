@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import Image from 'next/image';
-import Link from 'next/link';
 import {
   Building2,
   Users,
@@ -27,7 +26,6 @@ import {
 import { PGListingsTrendChart } from './PGListingsTrendChart';
 import { PGStatusDonutChart } from './PGStatusDonutChart';
 import { PendingPGItem } from '@/types/admin.types';
-import { ROUTES } from '@/constants/routes';
 
 interface AdminDashboardViewProps {
   onViewAllApprovals?: () => void;
@@ -128,7 +126,7 @@ export function AdminDashboardView({
         );
       case 'VERIFICATION':
         return (
-          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-100 text-indigo-700">
+          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#ECFDF5] text-[#047857]">
             <ShieldCheck className="h-3.5 w-3.5" />
           </div>
         );
@@ -192,9 +190,8 @@ export function AdminDashboardView({
             <span className="text-2xl sm:text-3xl font-black tracking-tight text-emerald-700 leading-tight">
               {isLoading ? '...' : totalPgs}
             </span>
-            <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 mt-0.5">
-              <span>↑</span>
-              <span>12% from last month</span>
+            <span className="text-[11px] font-medium text-slate-500 mt-0.5">
+              {approvedPgs} approved • {rejectedPgs} rejected
             </span>
           </div>
         </div>
@@ -211,9 +208,8 @@ export function AdminDashboardView({
             <span className="text-2xl sm:text-3xl font-black tracking-tight text-blue-600 leading-tight">
               {isLoading ? '...' : totalOwners}
             </span>
-            <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 mt-0.5">
-              <span>↑</span>
-              <span>8% from last month</span>
+            <span className="text-[11px] font-medium text-slate-500 mt-0.5">
+              Registered host accounts
             </span>
           </div>
         </div>
@@ -230,9 +226,8 @@ export function AdminDashboardView({
             <span className="text-2xl sm:text-3xl font-black tracking-tight text-purple-600 leading-tight">
               {isLoading ? '...' : formattedStudents}
             </span>
-            <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 mt-0.5">
-              <span>↑</span>
-              <span>15% from last month</span>
+            <span className="text-[11px] font-medium text-slate-500 mt-0.5">
+              Open browsing (no login in V1)
             </span>
           </div>
         </div>
@@ -249,9 +244,8 @@ export function AdminDashboardView({
             <span className="text-2xl sm:text-3xl font-black tracking-tight text-amber-600 leading-tight">
               {isLoading ? '...' : pendingApprovals}
             </span>
-            <span className="flex items-center gap-1 text-[11px] font-semibold text-rose-600 mt-0.5">
-              <span>↑</span>
-              <span>5 new today</span>
+            <span className="text-[11px] font-medium text-slate-500 mt-0.5">
+              {overview?.newApprovalsToday ?? 0} submitted today
             </span>
           </div>
         </div>
@@ -389,8 +383,8 @@ export function AdminDashboardView({
 
       {/* ROW 3: 2 CARDS (PENDING APPROVALS & TOP LOCALITIES) */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* COL 1: PENDING APPROVALS TABLE (7.5 COLS) */}
-        <div className="lg:col-span-7.5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+        {/* COL 1: PENDING APPROVALS TABLE (7 COLS) */}
+        <div className="lg:col-span-7 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between pb-4 border-b border-slate-100">
             <div className="flex items-center gap-2.5">
               <ShieldCheck className="h-4.5 w-4.5 text-emerald-700" />
@@ -479,13 +473,13 @@ export function AdminDashboardView({
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <Link
-                          href={ROUTES.PG_DETAILS(item.id)}
-                          target="_blank"
-                          className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
+                        <button
+                          type="button"
+                          onClick={() => onViewAllApprovals?.()}
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
                         >
-                          View
-                        </Link>
+                          Review
+                        </button>
 
                         <button
                           type="button"
@@ -515,8 +509,8 @@ export function AdminDashboardView({
           )}
         </div>
 
-        {/* COL 2: TOP LOCALITIES RANKING (4.5 COLS) */}
-        <div className="lg:col-span-4.5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+        {/* COL 2: TOP LOCALITIES RANKING (5 COLS) */}
+        <div className="lg:col-span-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between pb-4 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <MapPin className="h-4.5 w-4.5 text-emerald-700" />

@@ -26,12 +26,12 @@ export async function generateMetadata({
   const listing = await getListing(id);
   if (!listing) {
     return {
-      title: 'Accommodation Not Found | StudentPG',
+      title: 'Accommodation Not Found',
       description: 'The requested student accommodation could not be found.',
     };
   }
 
-  const title = `${listing.pgName} in ${listing.city || 'Bhopal'} | StudentPG`;
+  const title = `${listing.pgName} in ${listing.city || 'Bhopal'}`;
   const description =
     listing.description ||
     `Verified student accommodation in ${listing.city || 'Bhopal'} starting from ₹${listing.rent || 0}/month. Zero brokerage, 100% verified.`;
@@ -40,14 +40,17 @@ export async function generateMetadata({
   return {
     title,
     description,
+    alternates: {
+      canonical: `https://studentpg.in/pg/${encodeURIComponent(id)}`,
+    },
     openGraph: {
-      title,
+      title: `${title} | StudentPG`,
       description,
       images: image ? [{ url: image }] : [],
     },
     twitter: {
       card: 'summary_large_image',
-      title,
+      title: `${title} | StudentPG`,
       description,
       images: image ? [image] : [],
     },

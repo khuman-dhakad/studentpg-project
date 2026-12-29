@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   User, 
   KeyRound, 
@@ -19,6 +20,7 @@ import {
 // RTK Query Hooks
 import { useSessionQuery } from '@/features/auth/api/authApi';
 import { OwnerVerificationModal } from '@/components/owner/OwnerVerificationModal';
+import { BackButton } from '@/components/common/BackButton';
 
 type TabType = 'Profile Settings' | 'Change Password' | 'Verification' | 'Account & Security';
 
@@ -35,6 +37,7 @@ export default function OwnerSettingsPage() {
   // Local Form States
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
 
   // Status & Password States
   const [isUpdating, setIsUpdating] = useState(false);
@@ -54,6 +57,7 @@ export default function OwnerSettingsPage() {
     if (session?.profile) {
       setName(session.profile.name || '');
       setPhone(session.profile.phone || '');
+      setWhatsappNumber(session.profile.whatsappNumber || session.profile.phone || '');
     }
   }, [session]);
 
@@ -70,10 +74,18 @@ export default function OwnerSettingsPage() {
     setStatusMessage(null);
 
     try {
+      const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+      const cleanWhatsapp = (whatsappNumber || cleanPhone).replace(/\D/g, '').slice(-10);
+
       const res = await fetch('/api/owner/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone }),
+        body: JSON.stringify({
+          name: name.trim(),
+          email: userEmail,
+          phone: cleanPhone,
+          whatsappNumber: cleanWhatsapp,
+        }),
       });
 
       if (res.ok) {
@@ -161,7 +173,10 @@ export default function OwnerSettingsPage() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8 antialiased">
+    <div className="max-w-6xl mx-auto space-y-6 sm:space-y-8 antialiased">
+      <div>
+        <BackButton fallbackHref="/owner/dashboard" />
+      </div>
       {/* Header */}
       <div>
         <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">Account Settings</h1>
@@ -261,6 +276,21 @@ export default function OwnerSettingsPage() {
                         required
                       />
                     </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-black text-slate-700 mb-1.5">WhatsApp Number</label>
+                  <div className="relative">
+                    <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type="tel"
+                      value={whatsappNumber}
+                      onChange={(e) => setWhatsappNumber(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      placeholder="10-digit WhatsApp number"
+                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/10"
+                      required
+                    />
                   </div>
                 </div>
 
@@ -459,8 +489,9 @@ export default function OwnerSettingsPage() {
                 ) : canSubmitVerification ? (
                   <button
                     type="button"
+                    aria-haspopup="dialog"
                     onClick={() => setIsVerificationModalOpen(true)}
-                    className="mt-5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-black text-white shadow-md shadow-emerald-100 transition-all hover:bg-emerald-700"
+                    className="mt-5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-black text-white shadow-md shadow-emerald-100 transition-all hover:bg-emerald-700 cursor-pointer"
                   >
                     {verificationStatus === 'REJECTED' ? 'Restart Verification' : 'Start Verification'}
                   </button>
@@ -635,15 +666,15 @@ export default function OwnerSettingsPage() {
     </div>
 
     {/* Security Notice */}
-    <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5 text-white">
+    <div className="rounded-3xl border border-emerald-200/80 bg-[#F0FDF4] p-5 text-[#0F172A]">
 
       <div>
 
-        <h3 className="text-xs font-black text-white">
+        <h3 className="text-xs font-black text-[#0F172A]">
           Keep your account protected
         </h3>
 
-        <p className="mt-2 text-xs font-medium leading-5 text-slate-300">
+        <p className="mt-2 text-xs font-medium leading-5 text-[#64748B]">
           Never share your password or verification codes with anyone.
           StudentPG support will never ask for your password.
         </p>
@@ -658,12 +689,13 @@ export default function OwnerSettingsPage() {
         </section>
       </div>
 
-      {isVerificationModalOpen && (
+      {isVerificationModalOpen && typeof document !== 'undefined' && createPortal(
         <OwnerVerificationModal
           status={session?.profile?.verificationStatus ?? 'NOT_VERIFIED'}
           rejectionReason={session?.profile?.verificationRejectionReason}
           onClose={() => setIsVerificationModalOpen(false)}
-        />
+        />,
+        document.body
       )}
     </div>
   );

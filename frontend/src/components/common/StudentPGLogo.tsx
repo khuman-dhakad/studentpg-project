@@ -6,11 +6,11 @@ interface StudentPGLogoProps {
 }
 
 export function StudentPGLogo({
-  className = 'h-9 sm:h-10',
+  className = 'h-8 min-[360px]:h-9 sm:h-10',
   showTagline = true,
 }: StudentPGLogoProps) {
   return (
-    <div className={`flex items-center gap-2.5 sm:gap-3 ${className}`}>
+    <div className={`flex items-center gap-1.5 min-[360px]:gap-2.5 sm:gap-3 ${className}`}>
       {/* Precision Vector Icon matching Reference Design */}
       <svg
         viewBox="0 0 120 120"
@@ -58,13 +58,13 @@ export function StudentPGLogo({
 
       {/* Brand Wordmark & Tagline */}
       <div className="flex flex-col justify-center select-none">
-        <div className="flex items-baseline font-black tracking-[-0.03em] leading-none text-xl sm:text-[22px]">
+        <div className="flex items-baseline font-black tracking-[-0.03em] leading-none text-[17px] min-[360px]:text-xl sm:text-[22px]">
           <span className="text-[#002E6E]">Student</span>
           <span className="text-[#00A859]">PG</span>
         </div>
 
         {showTagline && (
-          <span className="text-[9px] sm:text-[10px] font-medium tracking-wide text-slate-500 mt-1 leading-none">
+          <span className="text-[8.5px] min-[360px]:text-[9px] sm:text-[10px] font-medium tracking-wide text-slate-500 mt-1 leading-none whitespace-nowrap">
             Find Your Next Home
           </span>
         )}

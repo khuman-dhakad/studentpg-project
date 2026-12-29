@@ -19,7 +19,7 @@ export function PGFixedContactBar({
   return (
     <aside
       aria-label="Contact property host"
-      className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-xl"
+      className="fixed bottom-[calc(61px+env(safe-area-inset-bottom))] md:bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 p-2.5 sm:p-3 shadow-xl"
     >
       <div className="mx-auto max-w-4xl flex items-center gap-3">
         {/* Call Now Button */}

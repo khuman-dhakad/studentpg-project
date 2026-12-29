@@ -8,6 +8,7 @@ import { Pagination } from '@/components/pg/Pagination';
 import { backendClient } from '@/api/backendClient';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
 import { Info } from 'lucide-react';
+import { BackButton } from '@/components/common/BackButton';
 import type { PagedResponse } from '@/types/api.types';
 import type { PG } from '@/types/pg.types';
 
@@ -46,7 +47,7 @@ async function SearchResults({ searchParams }: { searchParams: Promise<Record<st
   const queryParams = new URLSearchParams({
     page: String(backendPage),
     size: String(PAGE_SIZE),
-    sortBy: sortValue === 'rent' ? 'rent' : 'rent',
+    sortBy: sortValue,
     direction,
   });
 
@@ -135,6 +136,9 @@ export default function SearchPage({ searchParams }: { searchParams: Promise<Rec
     <div className="min-h-screen bg-[#f8fafc] pb-24 text-slate-900 antialiased">
       <main className="mx-auto max-w-[820px] px-3.5 py-3 sm:px-6 sm:py-5">
         <div className="space-y-3 sm:space-y-3.5">
+          <div>
+            <BackButton fallbackHref="/" />
+          </div>
           {/* Search Bar */}
           <SearchBar />
 

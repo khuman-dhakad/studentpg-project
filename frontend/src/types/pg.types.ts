@@ -7,7 +7,6 @@ import type { OwnerProfile } from './owner.types';
 export interface OwnerSummary {
   id: string;
   name: string;
-  email: string;
   phone: string;
   whatsappNumber: string;
   verified: boolean;
@@ -28,6 +27,15 @@ export interface PGImage {
 
 }
 
+
+export type PropertyType = 'PG' | 'ROOM' | 'FLAT';
+
+export type RoomTypeValue = 'SINGLE' | 'DOUBLE' | 'TRIPLE' | 'FOUR_SHARING';
+
+export interface RoomPriceEntry {
+  roomType: RoomTypeValue;
+  rent: number;
+}
 
 // =======================================================
 // PG
@@ -93,6 +101,24 @@ owner?: OwnerSummary | OwnerProfile | null;
   | 'FEMALE'
   | 'UNISEX';
   roomType: string;
+
+  propertyType?: PropertyType;
+
+  roomPricing?: RoomPriceEntry[];
+
+  isFeatured?: boolean;
+
+  featuredUntil?: string | null;
+
+  published?: boolean;
+
+  ownerName?: string;
+
+  ownerPhone?: string;
+
+  ownerMaskedAadhaar?: string;
+
+  ownerVerificationStatus?: string;
 
 
   // =====================================================

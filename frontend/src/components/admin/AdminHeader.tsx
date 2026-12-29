@@ -1,14 +1,13 @@
 'use client';
 
 import React, { useState } from 'react';
-import { MapPin, Bell, ChevronDown, Menu, ExternalLink } from 'lucide-react';
+import { MapPin, ChevronDown, Menu, ExternalLink } from 'lucide-react';
 import AdminLogoutButton from '@/features/auth/components/AdminLogoutButton';
 import Link from 'next/link';
 import { ROUTES } from '@/constants/routes';
 
 interface AdminHeaderProps {
   onOpenMobileMenu?: () => void;
-  unreadNotificationsCount?: number;
   adminName?: string;
   adminRole?: string;
   selectedCity?: string;
@@ -16,7 +15,6 @@ interface AdminHeaderProps {
 
 export function AdminHeader({
   onOpenMobileMenu,
-  unreadNotificationsCount = 5,
   adminName = 'Admin',
   adminRole = 'Administrator',
   selectedCity = 'Bhopal',
@@ -60,22 +58,6 @@ export function AdminHeader({
               <MapPin className="h-3.5 w-3.5 text-slate-500" />
               <span>{selectedCity}</span>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-            </button>
-          </div>
-
-          {/* NOTIFICATION BELL */}
-          <div className="relative">
-            <button
-              type="button"
-              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer"
-              aria-label="Notifications"
-            >
-              <Bell className="h-4.5 w-4.5" />
-              {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-black text-white shadow-xs">
-                  {unreadNotificationsCount}
-                </span>
-              )}
             </button>
           </div>
 

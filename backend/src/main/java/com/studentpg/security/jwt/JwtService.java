@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 
@@ -63,7 +64,7 @@ public class JwtService {
              .issuedAt(now)
              .issuer("StudentPG")
              .expiration(expiry)
-             .signWith(getSigningKey())
+             .signWith(getSigningKey(), Jwts.SIG.HS512)
              .compact();
      }
 
@@ -101,11 +102,16 @@ public class JwtService {
 
     private Claims extractAllClaims(String token) {
 
-    return Jwts.parser()
+    Jws<Claims> jws = Jwts.parser()
             .verifyWith(signingKey)
             .build()
-            .parseSignedClaims(token)
-            .getPayload();
+            .parseSignedClaims(token);
+
+    if (!Jwts.SIG.HS512.getId().equals(jws.getHeader().getAlgorithm())) {
+        throw new JwtException("Unexpected JWT signing algorithm");
+    }
+
+    return jws.getPayload();
 }
 
 
@@ -118,15 +124,15 @@ public void init() {
 
     byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
 
-    if (keyBytes.length < 32) {
+    if (keyBytes.length < 64) {
         throw new IllegalStateException(
-                "JWT_SECRET must be at least 32 bytes long"
+                "JWT_SECRET must be at least 64 bytes long for HS512"
         );
     }
 
     signingKey = Keys.hmacShaKeyFor(keyBytes);
 
-    logger.info("JWT signing key initialized.");
+    logger.info("JWT signing key initialized (HS512).");
 }
 
 

@@ -8,12 +8,15 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import jakarta.validation.ConstraintViolationException;
 
 import java.util.LinkedHashMap;
@@ -228,6 +231,15 @@ handleDuplicateKey(
             .status(409)
             .body(response);
 } 
+@ExceptionHandler(ConflictException.class)
+public ResponseEntity<Map<String, Object>> handleConflict(ConflictException ex) {
+    Map<String, Object> response = new LinkedHashMap<>();
+    response.put("success", false);
+    response.put("status", HttpStatus.CONFLICT.value());
+    response.put("message", ex.getMessage());
+    return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
+}
+
 @ExceptionHandler(MaxUploadSizeExceededException.class)
 public ResponseEntity<Map<String,Object>>
 handleFileTooLarge(
@@ -256,6 +268,24 @@ handleFileTooLarge(
             .status(413)
             .body(response);
 } 
+
+@ExceptionHandler({ResourceNotFoundException.class, NoResourceFoundException.class, NoHandlerFoundException.class})
+public ResponseEntity<Map<String, Object>> handleNotFound(Exception ex) {
+    Map<String, Object> response = new LinkedHashMap<>();
+    response.put("success", false);
+    response.put("status", HttpStatus.NOT_FOUND.value());
+    response.put("message", ex instanceof ResourceNotFoundException ? ex.getMessage() : "Resource not found.");
+    return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
+}
+
+@ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+public ResponseEntity<Map<String, Object>> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException ex) {
+    Map<String, Object> response = new LinkedHashMap<>();
+    response.put("success", false);
+    response.put("status", HttpStatus.UNSUPPORTED_MEDIA_TYPE.value());
+    response.put("message", "Unsupported content type.");
+    return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(response);
+}
 
 @ExceptionHandler(Exception.class)
 public ResponseEntity<Map<String,Object>>

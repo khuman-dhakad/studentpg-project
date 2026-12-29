@@ -4,7 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import React, { useState } from 'react';
 import { ROUTES } from '@/constants/routes';
-import { MapPin, Check, Heart, Wifi, Utensils, Snowflake, Car, ChevronLeft, ChevronRight, X, MessageCircle } from 'lucide-react';
+import { MapPin, Check, Wifi, Utensils, Snowflake, Car, ChevronLeft, ChevronRight, X, MessageCircle } from 'lucide-react';
 import type { PG } from '@/types/pg.types';
 
 interface PGCardProps {
@@ -15,7 +15,6 @@ export function PGCard({ pg }: PGCardProps) {
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [imageLoadFailed, setImageLoadFailed] = useState(false);
-  const [isLiked, setIsLiked] = useState(false);
 
   const isVerified = pg.approvalStatus === 'APPROVED';
   const images = pg.images?.filter((image) => image.url) ?? [];
@@ -50,13 +49,15 @@ export function PGCard({ pg }: PGCardProps) {
   const propertyDescription = pg.description?.trim() || 'Comfortable, well-maintained stay with essential amenities and a convenient location.';
   const locationLabel = pg.landmark ? `${pg.landmark}, ${pg.city || 'Bhopal'}` : pg.city ? `${pg.city}, Bhopal` : 'Bhopal';
   const whatsappContact = pg.owner?.whatsappNumber || pg.owner?.phone || '';
-  const whatsappUrl = whatsappContact ? `https://wa.me/${whatsappContact.replace(/\D/g, '')}` : '#';
+  const cleanWa = whatsappContact.replace(/\D/g, '');
+  const formattedWa = cleanWa ? (cleanWa.length === 10 ? `91${cleanWa}` : cleanWa) : '';
+  const whatsappUrl = formattedWa ? `https://wa.me/${formattedWa}` : null;
 
   return (
     <>
       <div className="group relative overflow-hidden rounded-[20px] sm:rounded-[24px] border border-slate-200/90 bg-white shadow-[0_4px_16px_rgba(15,23,42,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(15,23,42,0.08)]">
         <div className="flex items-stretch gap-2.5 p-2.5 sm:gap-3.5 sm:p-3">
-          <div className="relative w-[105px] min-w-[105px] min-[380px]:w-[125px] min-[380px]:min-w-[125px] shrink-0 overflow-hidden rounded-[14px] bg-slate-100 sm:w-[210px] sm:min-w-[210px] sm:rounded-[18px]">
+          <div className="relative w-[105px] min-w-[105px] min-[380px]:w-[125px] min-[380px]:min-w-[125px] shrink-0 overflow-hidden rounded-[14px] bg-slate-100 sm:w-[170px] sm:min-w-[170px] lg:w-[190px] lg:min-w-[190px] sm:rounded-[18px]">
             <Link href={ROUTES.PG_DETAILS(pg.id)} className="block h-full w-full min-h-[160px] sm:min-h-[190px]">
               {image ? (
                 <Image
@@ -81,27 +82,16 @@ export function PGCard({ pg }: PGCardProps) {
               </div>
             )}
 
-            <button
-              type="button"
-              aria-label="Save property"
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                setIsLiked(!isLiked);
-              }}
-              className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/40 text-white shadow-2xs backdrop-blur-xs transition-colors hover:bg-black/60"
-            >
-              <Heart className={`h-3.5 w-3.5 transition-colors ${isLiked ? 'fill-rose-500 text-rose-500' : 'text-white'}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={openGallery}
-              aria-label={`View ${images.length} photos of ${pg.pgName}`}
-              className="absolute bottom-2 right-2 z-10 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs"
-            >
-              1/{images.length}
-            </button>
+            {images.length > 0 && (
+              <button
+                type="button"
+                onClick={openGallery}
+                aria-label={`View ${images.length} photos of ${pg.pgName}`}
+                className="absolute bottom-2 right-2 z-10 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs"
+              >
+                1/{images.length}
+              </button>
+            )}
           </div>
 
           <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5 gap-1.5 sm:gap-2">
@@ -157,22 +147,32 @@ export function PGCard({ pg }: PGCardProps) {
                 {propertyDescription}
               </p>
 
-              <div className="flex flex-col min-[440px]:flex-row items-stretch min-[440px]:items-center gap-1.5 sm:gap-2 pt-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-2">
                 <Link
                   href={ROUTES.PG_DETAILS(pg.id)}
-                  className="inline-flex items-center justify-center rounded-lg bg-[#e8f8f2] hover:bg-[#d5f3e7] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-[#059669] transition-colors w-full min-[440px]:w-auto shrink-0"
+                  className="inline-flex min-w-0 flex-1 whitespace-nowrap items-center justify-center rounded-lg bg-[#e8f8f2] hover:bg-[#d5f3e7] px-2.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-[#059669] transition-colors"
                 >
                   View Details →
                 </Link>
-                <a
-                  href={whatsappUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex w-full min-[440px]:flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#059669] hover:bg-[#047857] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-white transition-colors shadow-2xs"
-                >
-                  <MessageCircle className="h-3.5 w-3.5" />
-                  Get Contact
-                </a>
+                {whatsappUrl ? (
+                  <a
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-w-0 flex-1 whitespace-nowrap items-center justify-center gap-1 rounded-lg bg-[#059669] hover:bg-[#047857] px-2.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-white transition-colors shadow-2xs"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>Get Contact</span>
+                  </a>
+                ) : (
+                  <Link
+                    href={ROUTES.PG_DETAILS(pg.id)}
+                    className="inline-flex min-w-0 flex-1 whitespace-nowrap items-center justify-center gap-1 rounded-lg bg-[#059669] hover:bg-[#047857] px-2.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-white transition-colors shadow-2xs"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>Get Contact</span>
+                  </Link>
+                )}
               </div>
             </div>
           </div>

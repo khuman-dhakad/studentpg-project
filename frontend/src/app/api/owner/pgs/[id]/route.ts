@@ -46,12 +46,18 @@ export async function PUT(request: NextRequest, context: RouteContext) {
 export async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
-    const feedback = await backendClient.delete<string>(BACKEND_ENDPOINTS.PGS.BY_ID(id));
-    return NextResponse.json({ message: feedback });
+    const feedback = await backendClient.delete<string | { success?: boolean; message?: string }>(
+      BACKEND_ENDPOINTS.PGS.BY_ID(id)
+    );
+    const message =
+      typeof feedback === 'string'
+        ? feedback
+        : feedback?.message || 'PG deleted successfully.';
+    return NextResponse.json({ success: true, message });
   } catch (error: unknown) {
     const err = error as { status?: number; message?: string };
     return NextResponse.json(
-      { status: err.status || 400, message: err.message || 'Failed to evict listing document.' },
+      { success: false, status: err.status || 400, message: err.message || 'Failed to delete listing.' },
       { status: err.status || 400 }
     );
   }

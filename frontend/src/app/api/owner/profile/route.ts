@@ -25,12 +25,19 @@ export async function GET() {
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
-    const result = await backendClient.put<string>(BACKEND_ENDPOINTS.OWNERS.PROFILE, body);
-    return NextResponse.json({ message: result });
+    const result = await backendClient.put<string | { success?: boolean; message?: string }>(
+      BACKEND_ENDPOINTS.OWNERS.PROFILE,
+      body
+    );
+    const message =
+      typeof result === 'string'
+        ? result
+        : result?.message || 'Profile updated successfully.';
+    return NextResponse.json({ success: true, message });
   } catch (error: unknown) {
     const err = error as { status?: number; message?: string; errors?: unknown };
     return NextResponse.json(
-      { status: err.status || 400, message: err.message || 'Profile modification rejected.', errors: err.errors },
+      { success: false, status: err.status || 400, message: err.message || 'Profile modification rejected.', errors: err.errors },
       { status: err.status || 400 }
     );
   }

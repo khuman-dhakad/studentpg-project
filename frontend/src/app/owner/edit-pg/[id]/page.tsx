@@ -22,7 +22,7 @@ import {
   Upload,
 } from 'lucide-react';
 
-const MIN_IMAGES = 5;
+const MIN_IMAGES = 3;
 
 const STEPS = [
   {
@@ -69,6 +69,8 @@ interface PG {
   description?: string;
   gender?: string;
   roomType?: string;
+  propertyType?: 'PG' | 'ROOM' | 'FLAT';
+  roomPricing?: Array<{ roomType: 'SINGLE' | 'DOUBLE' | 'TRIPLE' | 'FOUR_SHARING'; rent: number }>;
   category?: string;
 
   foodAvailable?: boolean;
@@ -96,6 +98,7 @@ interface FormState {
   description: string;
   gender: string;
   roomType: string;
+  propertyType: 'PG' | 'ROOM' | 'FLAT';
   category: string;
 
   foodAvailable: boolean;
@@ -112,6 +115,10 @@ interface FormState {
   landmark: string;
 
   rent: string;
+  singleRent: string;
+  doubleRent: string;
+  tripleRent: string;
+  fourSharingRent: string;
   securityDeposit: string;
   noticePeriod: string;
 }
@@ -120,7 +127,8 @@ const initialForm: FormState = {
   pgName: '',
   description: '',
   gender: 'MALE',
-  roomType: 'Single Sharing',
+  roomType: 'SINGLE',
+  propertyType: 'PG',
   category: '',
 
   foodAvailable: false,
@@ -137,6 +145,10 @@ const initialForm: FormState = {
   landmark: '',
 
   rent: '',
+  singleRent: '',
+  doubleRent: '',
+  tripleRent: '',
+  fourSharingRent: '',
   securityDeposit: '',
   noticePeriod: '1 Month',
 };
@@ -195,11 +207,21 @@ export default function EditPgPage() {
 
         const pg: PG = await response.json();
 
+        const pricingMap = new Map<string, string>();
+        if (Array.isArray(pg.roomPricing)) {
+          pg.roomPricing.forEach((entry) => {
+            if (entry && entry.roomType && typeof entry.rent === 'number') {
+              pricingMap.set(entry.roomType, String(entry.rent));
+            }
+          });
+        }
+
         setForm({
           pgName: pg.pgName || '',
           description: pg.description || '',
           gender: pg.gender || 'MALE',
           roomType: pg.roomType || 'SINGLE',
+          propertyType: pg.propertyType || 'PG',
           category: pg.category || '',
 
           foodAvailable: pg.foodAvailable ?? false,
@@ -220,6 +242,10 @@ export default function EditPgPage() {
             pg.rent !== null
               ? String(pg.rent)
               : '',
+          singleRent: pricingMap.get('SINGLE') || '',
+          doubleRent: pricingMap.get('DOUBLE') || '',
+          tripleRent: pricingMap.get('TRIPLE') || '',
+          fourSharingRent: pricingMap.get('FOUR_SHARING') || '',
 
           securityDeposit:
             pg.securityDeposit !== undefined &&
@@ -438,7 +464,7 @@ export default function EditPgPage() {
       /*
        * ========================================================
        * STEP 3
-       * Minimum 5 image validation
+       * Minimum 3 image validation
        * ========================================================
        */
 
@@ -464,14 +490,41 @@ export default function EditPgPage() {
        * ========================================================
        */
 
+      const roomPricing = [
+        { roomType: 'SINGLE', raw: form.singleRent },
+        { roomType: 'DOUBLE', raw: form.doubleRent },
+        { roomType: 'TRIPLE', raw: form.tripleRent },
+        { roomType: 'FOUR_SHARING', raw: form.fourSharingRent },
+      ]
+        .filter((item) => item.raw.trim() !== '' && Number(item.raw) > 0)
+        .map((item) => ({ roomType: item.roomType, rent: Number(item.raw) }));
+
+      const lowestRoomRent = roomPricing.length > 0
+        ? Math.min(...roomPricing.map((item) => item.rent))
+        : Number(form.rent);
+
       const payload = {
-        ...form,
-
-        rent: Number(form.rent),
-
-        securityDeposit:
-          Number(form.securityDeposit),
-
+        pgName: form.pgName,
+        description: form.description,
+        gender: form.gender,
+        roomType: roomPricing.length > 0 ? roomPricing[0].roomType : form.roomType,
+        propertyType: form.propertyType,
+        roomPricing,
+        category: form.category,
+        foodAvailable: form.foodAvailable,
+        wifiAvailable: form.wifiAvailable,
+        parkingAvailable: form.parkingAvailable,
+        laundryAvailable: form.laundryAvailable,
+        acAvailable: form.acAvailable,
+        powerBackup: form.powerBackup,
+        address: form.address,
+        city: form.city,
+        state: form.state,
+        pincode: form.pincode,
+        landmark: form.landmark,
+        rent: lowestRoomRent,
+        securityDeposit: Number(form.securityDeposit),
+        noticePeriod: form.noticePeriod,
         images: finalImages,
       };
 
@@ -705,6 +758,22 @@ export default function EditPgPage() {
                 <div className="space-y-5">
 
                   <div className="grid gap-4 sm:grid-cols-2">
+
+                    <div>
+                      <label className="text-xs font-black text-slate-800">
+                        Property Type
+                      </label>
+                      <select
+                        name="propertyType"
+                        value={form.propertyType}
+                        onChange={handleInputChange}
+                        className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/10"
+                      >
+                        <option value="PG">PG / Hostel</option>
+                        <option value="ROOM">Private Room</option>
+                        <option value="FLAT">Flat</option>
+                      </select>
+                    </div>
 
                     <div>
                       <label className="text-xs font-black text-slate-800">
@@ -1122,11 +1191,72 @@ export default function EditPgPage() {
               {currentStep === 5 && (
                 <div className="space-y-5">
 
+                  <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 space-y-3">
+                    <div>
+                      <p className="text-xs font-black text-slate-800">
+                        Per-Room Rent (₹ / month)
+                      </p>
+                      <p className="text-[11px] font-medium text-slate-500">
+                        Enter genuine monthly rent for each room type you offer. Leave blank if unavailable.
+                      </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-700">Single Room (₹)</label>
+                        <input
+                          type="number"
+                          min="1"
+                          name="singleRent"
+                          value={form.singleRent}
+                          onChange={handleInputChange}
+                          placeholder="e.g. 9000"
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-700">Double Sharing (₹)</label>
+                        <input
+                          type="number"
+                          min="1"
+                          name="doubleRent"
+                          value={form.doubleRent}
+                          onChange={handleInputChange}
+                          placeholder="e.g. 6500"
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-700">Triple Sharing (₹)</label>
+                        <input
+                          type="number"
+                          min="1"
+                          name="tripleRent"
+                          value={form.tripleRent}
+                          onChange={handleInputChange}
+                          placeholder="e.g. 5000"
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-700">Four Sharing (₹)</label>
+                        <input
+                          type="number"
+                          min="1"
+                          name="fourSharingRent"
+                          value={form.fourSharingRent}
+                          onChange={handleInputChange}
+                          placeholder="e.g. 4200"
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="grid gap-4 sm:grid-cols-2">
 
                     <div>
                       <label className="text-xs font-black text-slate-800">
-                        Monthly Rent
+                        Base Monthly Rent (auto-updated from room rents)
                       </label>
 
                       <input

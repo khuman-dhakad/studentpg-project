@@ -39,6 +39,16 @@ export function PGDetailsModal({
               </h2>
 
               <StatusBadge status={pg.approvalStatus} />
+              {pg.isFeatured && (
+                <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
+                  Featured
+                </span>
+              )}
+              {pg.approvalStatus === 'APPROVED' && (
+                <span className={`rounded-full px-3 py-1 text-xs font-bold ${pg.published === false ? 'bg-slate-200 text-slate-700' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+                  {pg.published === false ? 'Unpublished' : 'Published'}
+                </span>
+              )}
             </div>
 
             <p className="mt-1 text-xs font-mono text-slate-400">
@@ -88,6 +98,19 @@ export function PGDetailsModal({
         </section>
 
         {/* =====================================================
+            OWNER & MASKED AADHAAR DETAILS (ADMIN ONLY)
+        ====================================================== */}
+        <section className="mt-6">
+          <SectionTitle title="Owner & Verification Info" />
+          <div className="mt-3 grid gap-4 sm:grid-cols-2 md:grid-cols-4">
+            <Detail label="Owner Name" value={pg.ownerName} />
+            <Detail label="Owner Phone" value={pg.ownerPhone} />
+            <Detail label="KYC Status" value={pg.ownerVerificationStatus} />
+            <Detail label="Aadhaar (Masked)" value={pg.ownerMaskedAadhaar || 'Not provided'} />
+          </div>
+        </section>
+
+        {/* =====================================================
             BASIC INFORMATION
         ====================================================== */}
 
@@ -95,6 +118,11 @@ export function PGDetailsModal({
           <SectionTitle title="PG Information" />
 
           <div className="mt-3 grid gap-4 sm:grid-cols-2 md:grid-cols-3">
+            <Detail
+              label="Property Type"
+              value={pg.propertyType || 'PG'}
+            />
+
             <Detail
               label="Category"
               value={pg.category}
@@ -125,6 +153,23 @@ export function PGDetailsModal({
               value={pg.noticePeriod}
             />
           </div>
+          {Array.isArray(pg.roomPricing) && pg.roomPricing.length > 0 && (
+            <div className="mt-3 rounded-xl border border-emerald-100 bg-emerald-50/50 p-3.5">
+              <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700">
+                Room Pricing Breakdown
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {pg.roomPricing.map((entry, idx) => (
+                  <span
+                    key={`${entry.roomType}-${idx}`}
+                    className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-800"
+                  >
+                    {entry.roomType.replace('_', ' ')}: ₹{entry.rent.toLocaleString('en-IN')}/mo
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* =====================================================

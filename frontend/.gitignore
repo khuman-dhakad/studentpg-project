@@ -9,13 +9,22 @@ out/
 
 # Local environment variables
 .env
+.env.*
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
-.env.example
+!.env.example
 DEPLOYMENT_ENV_SETUP.md 
 DEPLOYMENT_QUICKFIX.md
+
+# Keys & credential dumps
+*.pem
+*.key
+*.p12
+*.jks
+*.pfx
+*.jsonl
 
 
 # Logs

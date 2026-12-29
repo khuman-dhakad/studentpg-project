@@ -29,7 +29,8 @@ function FilterContent({ compact = false }: ListingFiltersProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [city, setCity] = useState('');
   const [maxRent, setMaxRent] = useState('');
-  const [category, setCategory] = useState('');
+  const [gender, setGender] = useState('');
+  const [roomType, setRoomType] = useState('');
   const [food, setFood] = useState(false);
   const [wifi, setWifi] = useState(false);
   const [parking, setParking] = useState(false);
@@ -40,7 +41,20 @@ function FilterContent({ compact = false }: ListingFiltersProps) {
   useEffect(() => {
     setCity(params.get('city') || '');
     setMaxRent(params.get('maxRent') || '');
-    setCategory(params.get('category') || '');
+    const rawGender = (params.get('gender') || '').toUpperCase();
+    const rawCategory = (params.get('category') || '').toUpperCase();
+    const resolvedGender =
+      rawGender ||
+      (rawCategory === 'BOYS' || rawCategory === 'MALE'
+        ? 'MALE'
+        : rawCategory === 'GIRLS' || rawCategory === 'FEMALE'
+          ? 'FEMALE'
+          : rawCategory === 'CO_LIVING' || rawCategory === 'UNISEX'
+            ? 'UNISEX'
+            : '');
+    setGender(resolvedGender);
+    const rawRoom = (params.get('roomType') || '').toUpperCase();
+    setRoomType(rawRoom);
     setFood(params.get('food') === 'true');
     setWifi(params.get('wifi') === 'true');
     setParking(params.get('parking') === 'true');
@@ -54,16 +68,20 @@ function FilterContent({ compact = false }: ListingFiltersProps) {
     next.delete('city');
     next.delete('maxRent');
     next.delete('category');
+    next.delete('gender');
+    next.delete('roomType');
     next.delete('food');
     next.delete('wifi');
     next.delete('parking');
     next.delete('laundry');
     next.delete('ac');
     next.delete('powerBackup');
+    next.delete('page');
 
     if (city.trim()) next.set('city', city.trim());
     if (maxRent) next.set('maxRent', maxRent);
-    if (category) next.set('category', category);
+    if (gender) next.set('gender', gender);
+    if (roomType) next.set('roomType', roomType);
     if (food) next.set('food', 'true');
     if (wifi) next.set('wifi', 'true');
     if (parking) next.set('parking', 'true');
@@ -79,7 +97,8 @@ function FilterContent({ compact = false }: ListingFiltersProps) {
   const clearAll = () => {
     setCity('');
     setMaxRent('');
-    setCategory('');
+    setGender('');
+    setRoomType('');
     setFood(false);
     setWifi(false);
     setParking(false);
@@ -132,17 +151,36 @@ function FilterContent({ compact = false }: ListingFiltersProps) {
       <div className="space-y-1.5">
         <label className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-[0.12em] text-slate-900">
           <Users className="h-3.5 w-3.5 text-emerald-600" />
-          Accommodation Category
+          Stay Type / Gender
         </label>
         <select
-          value={category}
-          onChange={(event) => setCategory(event.target.value)}
+          value={gender}
+          onChange={(event) => setGender(event.target.value)}
           className="w-full cursor-pointer rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white"
         >
           <option value="">Any Gender / All Categories</option>
           <option value="MALE">Boys PG Only</option>
           <option value="FEMALE">Girls PG Only</option>
           <option value="UNISEX">Co-Living / Unisex</option>
+        </select>
+      </div>
+
+      <div className="space-y-1.5">
+        <label className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-[0.12em] text-slate-900">
+          <Building2 className="h-3.5 w-3.5 text-emerald-600" />
+          Room Type
+        </label>
+        <select
+          value={roomType}
+          onChange={(event) => setRoomType(event.target.value)}
+          className="w-full cursor-pointer rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-xs font-semibold text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white"
+        >
+          <option value="">Any Room Type</option>
+          <option value="SINGLE">Single Private Room</option>
+          <option value="DOUBLE">Double Sharing</option>
+          <option value="TRIPLE">Triple Sharing</option>
+          <option value="FOUR_SHARING">Four Sharing</option>
+          <option value="SHARING">All Sharing Rooms</option>
         </select>
       </div>
 
@@ -176,15 +214,18 @@ function FilterContent({ compact = false }: ListingFiltersProps) {
     const chips = [
       { label: city || 'Bhopal', icon: <MapPin className="h-3.5 w-3.5 text-slate-500" /> },
       {
-        label: category
-          ? category === 'MALE'
+        label: gender
+          ? gender === 'MALE'
             ? 'Boys'
-            : category === 'FEMALE'
+            : gender === 'FEMALE'
               ? 'Girls'
               : 'Co-living'
           : 'Stay Type',
         icon: <Building2 className="h-3.5 w-3.5 text-slate-500" />,
       },
+      ...(roomType
+        ? [{ label: roomType.replace('_', ' '), icon: <Building2 className="h-3.5 w-3.5 text-slate-500" /> }]
+        : []),
       {
         label: maxRent ? `₹${Number(maxRent).toLocaleString('en-IN')}` : 'Budget',
         icon: <IndianRupee className="h-3.5 w-3.5 text-slate-500" />,
@@ -218,7 +259,7 @@ function FilterContent({ compact = false }: ListingFiltersProps) {
         </div>
 
         {isOpen && (
-          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" onClick={() => setIsOpen(false)}>
+          <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm" onClick={() => setIsOpen(false)}>
             <div className="absolute inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto rounded-t-3xl bg-white p-4 sm:p-6 shadow-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))]" onClick={(event) => event.stopPropagation()}>
               <div className="mx-auto mb-4 h-1 w-12 rounded-full bg-slate-200" />
               <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
@@ -255,14 +296,14 @@ function FilterContent({ compact = false }: ListingFiltersProps) {
       </div>
 
       <div className="fixed bottom-20 left-1/2 z-40 -translate-x-1/2 lg:hidden">
-        <button type="button" onClick={() => setIsOpen(true)} className="flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-6 py-3 text-[11px] font-black uppercase tracking-[0.12em] text-white shadow-xl transition-transform active:scale-95">
+        <button type="button" onClick={() => setIsOpen(true)} className="flex items-center gap-2 rounded-full border border-[#047857] bg-[#047857] px-6 py-3 text-[11px] font-black uppercase tracking-[0.12em] text-white shadow-xl transition-transform active:scale-95 hover:bg-[#059669]">
           <SlidersHorizontal className="h-3.5 w-3.5 text-emerald-400" />
           Filter Stays
         </button>
       </div>
 
       {isOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" onClick={() => setIsOpen(false)}>
+        <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm" onClick={() => setIsOpen(false)}>
           <div className="absolute inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto rounded-t-3xl bg-white p-4 sm:p-6 shadow-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))]" onClick={(event) => event.stopPropagation()}>
             <div className="mx-auto mb-4 h-1 w-12 rounded-full bg-slate-200" />
             <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">

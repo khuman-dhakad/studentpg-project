@@ -33,14 +33,21 @@ async function handleApprove(
       );
     }
 
-    const response = await backendClient.put<AdminActionResponse>(
+    const response = await backendClient.put<AdminActionResponse | string>(
       BACKEND_ENDPOINTS.ADMIN.APPROVE_PG(id),
       {}
     );
 
+    const message =
+      typeof response === 'string' && response.trim()
+        ? response.trim()
+        : typeof response === 'object' && response?.message
+          ? response.message
+          : 'PG approved successfully.';
+
     return NextResponse.json(
       {
-        message: response?.message ?? 'PG approved successfully.',
+        message,
       },
       {
         status: 200,

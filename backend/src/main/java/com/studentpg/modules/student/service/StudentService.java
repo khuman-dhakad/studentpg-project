@@ -1,8 +1,11 @@
 package com.studentpg.modules.student.service;
 
+import com.studentpg.common.exception.ResourceNotFoundException;
 import com.studentpg.modules.owner.entity.Owner;
+import com.studentpg.modules.owner.entity.VerificationStatus;
 import com.studentpg.modules.owner.repository.OwnerRepository;
 import com.studentpg.modules.pg.entity.ApprovalStatus;
+import com.studentpg.modules.pg.entity.Category;
 import com.studentpg.modules.pg.entity.Gender;
 import com.studentpg.modules.pg.entity.PG;
 import com.studentpg.modules.pg.repository.PGRepository;
@@ -12,10 +15,8 @@ import com.studentpg.modules.student.dto.response.PGSuggestionResponse;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.geo.Point;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
-import org.springframework.data.mongodb.core.query.NearQuery;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.support.PageableExecutionUtils;
 import org.springframework.stereotype.Service;
@@ -25,13 +26,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-
-
 @Service
 public class StudentService {
-
-    public static final double MAX_NEARBY_RADIUS_KM = 10.0;
-    public static final int MAX_NEARBY_RESULTS = 20;
 
     private final PGRepository pgRepository;
     private final MongoTemplate mongoTemplate;
@@ -51,7 +47,18 @@ public class StudentService {
     }
 
     /**
-     * Fetch only approved PG listings for students.
+     * Public visibility double gate: only IDs of active, KYC-verified owners are returned.
+     */
+    private List<String> getVerifiedActiveOwnerIds() {
+        return ownerRepository.findByVerificationStatusAndActiveTrue(VerificationStatus.VERIFIED)
+                .stream()
+                .map(Owner::getId)
+                .filter(id -> id != null && !id.isBlank())
+                .toList();
+    }
+
+    /**
+     * Fetch only approved PG listings belonging to verified, active owners.
      */
     @Cacheable(
             value = "approvedPgs",
@@ -59,250 +66,160 @@ public class StudentService {
             sync = true
     )
     public Page<PG> getApprovedPGs(Pageable pageable) {
-        return pgRepository.findByApprovalStatus(
+        List<String> verifiedOwnerIds = getVerifiedActiveOwnerIds();
+        if (verifiedOwnerIds.isEmpty()) {
+            return Page.empty(pageable);
+        }
+        return pgRepository.findByApprovalStatusAndOwnerIdIn(
                 ApprovalStatus.APPROVED,
+                verifiedOwnerIds,
                 pageable
         );
     }
 
-    public List<com.studentpg.modules.student.dto.response.NearbyPGResponse> searchNearbyPGs(
-            Double latitude,
-            Double longitude,
-            Double radiusKm
-    ) {
-        if (latitude == null || longitude == null || radiusKm == null) {
-            throw new IllegalArgumentException("Latitude, longitude, and radiusKm are required.");
-        }
-
-        validateCoordinates(latitude, longitude);
-        validateRadius(radiusKm);
-
-        Point point = new Point(longitude, latitude);
-        Query baseQuery = new Query();
-        baseQuery.addCriteria(Criteria.where("approvalStatus").is(ApprovalStatus.APPROVED));
-
-        NearQuery nearQuery = NearQuery.near(point)
-                .spherical(true)
-                .inKilometers()
-                .maxDistance(radiusKm)
-                .query(baseQuery)
-                .limit(MAX_NEARBY_RESULTS);
-
-        var geoResults = mongoTemplate.geoNear(nearQuery, PG.class);
-        List<com.studentpg.modules.student.dto.response.NearbyPGResponse> results = new ArrayList<>();
-
-        for (var geoResult : geoResults) {
-            PG pg = geoResult.getContent();
-            if (pg == null) {
-                continue;
-            }
-
-            com.studentpg.modules.student.dto.response.NearbyPGResponse response =
-                    new com.studentpg.modules.student.dto.response.NearbyPGResponse();
-            response.setId(pg.getId());
-            response.setPgName(pg.getPgName());
-            response.setAddress(pg.getAddress());
-            response.setCity(pg.getCity());
-            response.setState(pg.getState());
-            response.setCategory(pg.getCategory());
-            response.setRent(pg.getRent());
-            response.setGender(pg.getGender());
-            response.setRoomType(pg.getRoomType());
-            response.setImages(pg.getImages());
-            response.setLatitude(pg.getLatitude());
-            response.setLongitude(pg.getLongitude());
-            response.setDistanceKm(BigDecimal.valueOf(geoResult.getDistance().getValue()));
-            results.add(response);
-        }
-
-        return results;
-    }
-
-    private void validateCoordinates(double latitude, double longitude) {
-        if (Double.isNaN(latitude) || Double.isInfinite(latitude)
-                || Double.isNaN(longitude) || Double.isInfinite(longitude)) {
-            throw new IllegalArgumentException("Latitude and longitude must be valid numbers.");
-        }
-
-        if (latitude < -90 || latitude > 90) {
-            throw new IllegalArgumentException("Latitude must be between -90 and 90.");
-        }
-
-        if (longitude < -180 || longitude > 180) {
-            throw new IllegalArgumentException("Longitude must be between -180 and 180.");
-        }
-    }
-
-    private void validateRadius(double radiusKm) {
-        if (Double.isNaN(radiusKm) || Double.isInfinite(radiusKm) || radiusKm <= 0) {
-            throw new IllegalArgumentException("Radius must be a positive number.");
-        }
-
-        if (radiusKm > MAX_NEARBY_RADIUS_KM) {
-            throw new IllegalArgumentException("Radius must be less than or equal to 10 km.");
-        }
-    }
-
     /**
-     * Fetch one approved PG by ID.
-     *
-     * Students must never receive PENDING or REJECTED listings.
+     * Fetch one publicly visible PG by ID.
+     * Throws 404 when the PG is missing, not APPROVED, or owned by an unverified/inactive owner.
      */
     @Cacheable(value = "pgDetails", key = "#id", sync = true)
     public PGDetailsResponse getPGDetails(String id) {
-
         if (id == null || id.isBlank()) {
-            return null;
+            throw new ResourceNotFoundException("PG listing not found.");
         }
 
         PG pg = pgRepository
-                .findByIdAndApprovalStatus(
-                        id,
-                        ApprovalStatus.APPROVED
-                )
-                .orElse(null);
+                .findByIdAndApprovalStatus(id, ApprovalStatus.APPROVED)
+                .orElseThrow(() -> new ResourceNotFoundException("PG listing not found."));
 
-        if (pg == null) {
-            return null;
+        if (!pg.isPublished() || pg.getOwnerId() == null || pg.getOwnerId().isBlank()) {
+            throw new ResourceNotFoundException("PG listing not found.");
         }
 
-        Owner owner = null;
-        if (pg.getOwnerId() != null && !pg.getOwnerId().isBlank()) {
-            owner = ownerRepository.findById(pg.getOwnerId()).orElse(null);
+        Owner owner = ownerRepository.findById(pg.getOwnerId()).orElse(null);
+        if (owner == null || !owner.isActive() || owner.getVerificationStatus() != VerificationStatus.VERIFIED) {
+            throw new ResourceNotFoundException("PG listing not found.");
         }
 
         return responseMapper.toPublicResponse(pg, owner);
     }
 
     /**
-     * Search approved PGs by exact city.
+     * Search publicly visible PGs by exact city.
      */
-    public Page<PG> searchByCity(
-            String city,
-            Pageable pageable
-    ) {
-
+    public Page<PG> searchByCity(String city, Pageable pageable) {
         if (city == null || city.isBlank()) {
             return Page.empty(pageable);
         }
-
-        return pgRepository.findByApprovalStatusAndCity(
+        List<String> verifiedOwnerIds = getVerifiedActiveOwnerIds();
+        if (verifiedOwnerIds.isEmpty()) {
+            return Page.empty(pageable);
+        }
+        return pgRepository.findByApprovalStatusAndCityAndOwnerIdIn(
                 ApprovalStatus.APPROVED,
                 city.trim(),
+                verifiedOwnerIds,
                 pageable
         );
     }
 
     /**
-     * Filter approved PGs by gender/category.
+     * Filter publicly visible PGs by gender/category.
      */
-   public Page<PG> filterByGender(
-        String gender,
-        Pageable pageable
-) {
-
-    if (gender == null || gender.isBlank()) {
-        return Page.empty(pageable);
+    public Page<PG> filterByGender(String gender, Pageable pageable) {
+        if (gender == null || gender.isBlank()) {
+            return Page.empty(pageable);
+        }
+        Gender genderEnum = Gender.parse(gender);
+        if (genderEnum == null) {
+            return Page.empty(pageable);
+        }
+        List<String> verifiedOwnerIds = getVerifiedActiveOwnerIds();
+        if (verifiedOwnerIds.isEmpty()) {
+            return Page.empty(pageable);
+        }
+        return pgRepository.findByApprovalStatusAndGenderAndOwnerIdIn(
+                ApprovalStatus.APPROVED,
+                genderEnum,
+                verifiedOwnerIds,
+                pageable
+        );
     }
-
-    Gender genderEnum = Gender.parse(gender);
-
-    if (genderEnum == null) {
-        return Page.empty(pageable);
-    }
-
-    return pgRepository.findByApprovalStatusAndGender(
-            ApprovalStatus.APPROVED,
-            genderEnum,
-            pageable
-    );
-}
 
     /**
-     * Filter approved PGs by maximum rent.
+     * Filter publicly visible PGs by maximum rent.
      */
-    public Page<PG> filterByRent(
-            double rent,
-            Pageable pageable
-    ) {
-
+    public Page<PG> filterByRent(double rent, Pageable pageable) {
         if (rent < 0) {
             return Page.empty(pageable);
         }
-
-        return pgRepository.findByApprovalStatusAndRentLessThanEqual(
-        ApprovalStatus.APPROVED,
-        BigDecimal.valueOf(rent),
-        pageable
-);
+        List<String> verifiedOwnerIds = getVerifiedActiveOwnerIds();
+        if (verifiedOwnerIds.isEmpty()) {
+            return Page.empty(pageable);
+        }
+        return pgRepository.findByApprovalStatusAndRentLessThanEqualAndOwnerIdIn(
+                ApprovalStatus.APPROVED,
+                BigDecimal.valueOf(rent),
+                verifiedOwnerIds,
+                pageable
+        );
     }
 
     /**
      * Search suggestions for PG name and city.
-     *
-     * Only approved PGs are exposed.
-     *
-     * Only _id, pgName and city are returned.
+     * Only approved PGs of verified, active owners are exposed.
      */
     @Cacheable(value = "searchSuggestions", key = "#query.trim().toLowerCase()", sync = true)
     public List<PGSuggestionResponse> getSearchSuggestions(String query) {
+        if (query == null || query.trim().length() < 2) {
+            return List.of();
+        }
+        List<String> verifiedOwnerIds = getVerifiedActiveOwnerIds();
+        if (verifiedOwnerIds.isEmpty()) {
+            return List.of();
+        }
 
-    if (query == null || query.trim().length() < 2) {
-        return List.of();
+        query = query.trim();
+        if (query.length() > 50) {
+            query = query.substring(0, 50).trim();
+        }
+
+        Query mongoQuery = new Query();
+        mongoQuery.addCriteria(
+                new Criteria().andOperator(
+                        Criteria.where("approvalStatus").is(ApprovalStatus.APPROVED),
+                        Criteria.where("published").ne(false),
+                        Criteria.where("ownerId").in(verifiedOwnerIds),
+                        new Criteria().orOperator(
+                                Criteria.where("pgName").regex("^" + Pattern.quote(query), "i"),
+                                Criteria.where("city").regex("^" + Pattern.quote(query), "i")
+                        )
+                )
+        );
+
+        mongoQuery
+                .limit(8)
+                .fields()
+                .include("_id")
+                .include("pgName")
+                .include("address")
+                .include("city")
+                .include("state");
+
+        return mongoTemplate
+                .find(mongoQuery, PG.class)
+                .stream()
+                .map(pg -> new PGSuggestionResponse(
+                        pg.getId(),
+                        pg.getPgName(),
+                        pg.getAddress(),
+                        pg.getCity(),
+                        pg.getState()
+                ))
+                .toList();
     }
-
-    query = query.trim();
-    if (query.length() > 50) {
-        query = query.substring(0, 50).trim();
-    }
-
-    Query mongoQuery = new Query();
-
-    mongoQuery.addCriteria(
-            new Criteria().andOperator(
-                    Criteria.where("approvalStatus")
-                            .is(ApprovalStatus.APPROVED),
-
-                    new Criteria().orOperator(
-                            Criteria.where("pgName")
-                                    .regex(
-                                            "^" + Pattern.quote(query),
-                                            "i"
-                                    ),
-
-                            Criteria.where("city")
-                                    .regex(
-                                            "^" + Pattern.quote(query),
-                                            "i"
-                                    )
-                    )
-            )
-    );
-
-    mongoQuery
-            .limit(8)
-            .fields()
-            .include("_id")
-            .include("pgName")
-            .include("address")
-            .include("city")
-            .include("state");
-
-    return mongoTemplate
-        .find(mongoQuery, PG.class)
-        .stream()
-        .map(pg -> new PGSuggestionResponse(
-                pg.getId(),
-                pg.getPgName(),
-                pg.getAddress(),
-                pg.getCity(),
-                pg.getState()
-        ))
-        .toList();
-}
 
     /**
-     * Dynamic filter for approved PGs.
+     * Dynamic filter for publicly visible PGs.
      */
     public Page<PG> filterPGs(
             String city,
@@ -319,131 +236,80 @@ public class StudentService {
             Boolean powerBackup,
             Pageable pageable
     ) {
+        List<String> verifiedOwnerIds = getVerifiedActiveOwnerIds();
+        if (verifiedOwnerIds.isEmpty()) {
+            return Page.empty(pageable);
+        }
 
-        Query query = new Query();
+        List<Criteria> criteriaList = new ArrayList<>();
+        criteriaList.add(Criteria.where("approvalStatus").is(ApprovalStatus.APPROVED));
+        criteriaList.add(Criteria.where("published").ne(false));
+        criteriaList.add(Criteria.where("ownerId").in(verifiedOwnerIds));
 
-        /*
-         * Always restrict results to approved PGs.
-         */
-        query.addCriteria(
-                Criteria.where("approvalStatus")
-                        .is("APPROVED")
-        );
-
-        /*
-         * Apply optional filters only when supplied.
-         */
         if (city != null && !city.isBlank()) {
-
-            query.addCriteria(
-                    Criteria.where("city")
-                            .is(city.trim())
-            );
+            criteriaList.add(Criteria.where("city").is(city.trim()));
         }
-
         if (category != null && !category.isBlank()) {
-
-            query.addCriteria(
-                    Criteria.where("category")
-                            .is(category.trim())
-            );
+            Category parsedCategory = Category.parse(category);
+            criteriaList.add(Criteria.where("category").is(parsedCategory != null ? parsedCategory : category.trim().toUpperCase(java.util.Locale.ROOT)));
         }
-
         if (gender != null && !gender.isBlank()) {
-
-            query.addCriteria(
-                    Criteria.where("gender")
-                            .is(gender.trim())
-            );
+            Gender parsedGender = Gender.parse(gender);
+            criteriaList.add(Criteria.where("gender").is(parsedGender != null ? parsedGender : gender.trim().toUpperCase(java.util.Locale.ROOT)));
         }
-
         if (maxRent != null && maxRent >= 0) {
-
-            query.addCriteria(
-                    Criteria.where("rent")
-                            .lte(maxRent)
-            );
+            criteriaList.add(Criteria.where("rent").lte(maxRent));
         }
-
         if (minRent != null && minRent >= 0) {
-
-            query.addCriteria(
-                    Criteria.where("rent")
-                            .gte(minRent)
-            );
+            criteriaList.add(Criteria.where("rent").gte(minRent));
         }
-
         if (food != null) {
-
-            query.addCriteria(
-                    Criteria.where("foodAvailable")
-                            .is(food)
-            );
+            criteriaList.add(Criteria.where("foodAvailable").is(food));
         }
-
         if (wifi != null) {
-
-            query.addCriteria(
-                    Criteria.where("wifiAvailable")
-                            .is(wifi)
-            );
+            criteriaList.add(Criteria.where("wifiAvailable").is(wifi));
         }
-
         if (parking != null) {
-
-            query.addCriteria(
-                    Criteria.where("parkingAvailable")
-                            .is(parking)
-            );
+            criteriaList.add(Criteria.where("parkingAvailable").is(parking));
         }
-
         if (laundry != null) {
-
-            query.addCriteria(
-                    Criteria.where("laundryAvailable")
-                            .is(laundry)
-            );
+            criteriaList.add(Criteria.where("laundryAvailable").is(laundry));
         }
-
         if (roomType != null && !roomType.isBlank()) {
-
-            query.addCriteria(
-                    Criteria.where("roomType")
-                            .is(roomType.trim())
-            );
+            String normalizedRoom = roomType.trim().toUpperCase(java.util.Locale.ROOT);
+            if ("SHARING".equals(normalizedRoom)) {
+                List<com.studentpg.modules.pg.entity.RoomType> sharingTypes = List.of(
+                        com.studentpg.modules.pg.entity.RoomType.DOUBLE,
+                        com.studentpg.modules.pg.entity.RoomType.TRIPLE,
+                        com.studentpg.modules.pg.entity.RoomType.FOUR_SHARING
+                );
+                criteriaList.add(new Criteria().orOperator(
+                        Criteria.where("roomType").in(sharingTypes),
+                        Criteria.where("roomPricing.roomType").in(sharingTypes)
+                ));
+            } else {
+                com.studentpg.modules.pg.entity.RoomType parsedRoomType = com.studentpg.modules.pg.entity.RoomType.parse(roomType);
+                if (parsedRoomType != null) {
+                    criteriaList.add(new Criteria().orOperator(
+                            Criteria.where("roomType").is(parsedRoomType),
+                            Criteria.where("roomPricing.roomType").is(parsedRoomType)
+                    ));
+                } else {
+                    criteriaList.add(Criteria.where("roomType").is(normalizedRoom));
+                }
+            }
         }
-
         if (ac != null) {
-
-            query.addCriteria(
-                    Criteria.where("acAvailable")
-                            .is(ac)
-            );
+            criteriaList.add(Criteria.where("acAvailable").is(ac));
         }
-
         if (powerBackup != null) {
-
-            query.addCriteria(
-                    Criteria.where("powerBackup")
-                            .is(powerBackup)
-            );
+            criteriaList.add(Criteria.where("powerBackup").is(powerBackup));
         }
 
-        /*
-         * Apply pagination and sorting.
-         */
+        Query query = new Query(new Criteria().andOperator(criteriaList.toArray(new Criteria[0])));
         query.with(pageable);
-
-        List<PG> results =
-                mongoTemplate.find(query, PG.class);
-
-        /*
-         * Create a separate count query without pagination.
-         */
-        Query countQuery =
-                Query.of(query)
-                        .limit(-1)
-                        .skip(-1);
+        List<PG> results = mongoTemplate.find(query, PG.class);
+        Query countQuery = Query.of(query).limit(-1).skip(-1);
 
         return PageableExecutionUtils.getPage(
                 results,
