@@ -12,6 +12,8 @@ import com.studentpg.modules.pg.entity.PropertyType;
 import com.studentpg.modules.pg.entity.RoomPriceEntry;
 import com.studentpg.modules.pg.entity.RoomType;
 import com.studentpg.modules.pg.repository.PGRepository;
+import com.studentpg.modules.pg.repository.UnassignedImageUploadRepository;
+import com.studentpg.modules.pg.entity.UnassignedImageUpload;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -45,6 +47,9 @@ class PGServiceTest {
     @Mock
     private CloudinaryService cloudinaryService;
 
+    @Mock
+    private UnassignedImageUploadRepository unassignedImageUploadRepository;
+
     @InjectMocks
     private PGService pgService;
 
@@ -67,7 +72,16 @@ class PGServiceTest {
     }
 
     private PGImage image(String id) {
-        return new PGImage(id, "https://res.cloudinary.com/demo/" + id + ".jpg");
+        return new PGImage(id, "https://res.cloudinary.com/demo/image/upload/v1/" + id + ".jpg");
+    }
+
+    private void stubOwnedUploads(String ownerId, String... publicIds) {
+        when(cloudinaryService.getCloudName()).thenReturn("demo");
+        for (String publicId : publicIds) {
+            when(unassignedImageUploadRepository.findByPublicId(publicId))
+                    .thenReturn(Optional.of(new UnassignedImageUpload(publicId, ownerId, java.time.Instant.now())));
+            when(unassignedImageUploadRepository.deleteByPublicIdAndOwnerId(publicId, ownerId)).thenReturn(1L);
+        }
     }
 
     @Test
@@ -94,6 +108,7 @@ class PGServiceTest {
         pg.setPincode("462011");
         pg.setRent(new java.math.BigDecimal("6500"));
         pg.setImages(List.of(image("studentpg/1"), image("studentpg/2"), image("studentpg/3")));
+        stubOwnedUploads("owner-1", "studentpg/1", "studentpg/2", "studentpg/3");
 
         when(pgRepository.save(any(PG.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -129,6 +144,7 @@ class PGServiceTest {
                 new RoomPriceEntry(RoomType.DOUBLE, new java.math.BigDecimal("6000"))
         ));
         pg.setImages(List.of(image("studentpg/1"), image("studentpg/2"), image("studentpg/3")));
+        stubOwnedUploads("owner-1", "studentpg/1", "studentpg/2", "studentpg/3");
 
         when(pgRepository.save(any(PG.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -159,6 +175,7 @@ class PGServiceTest {
         pg.setContactPhone("9876543210");
         pg.setConfirmContactPhone("9876543211");
         pg.setImages(List.of(image("studentpg/1"), image("studentpg/2"), image("studentpg/3")));
+        stubOwnedUploads("owner-1", "studentpg/1", "studentpg/2", "studentpg/3");
 
         assertThatThrownBy(() -> pgService.addPG(pg))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -178,6 +195,7 @@ class PGServiceTest {
         pg.setRent(new java.math.BigDecimal("7000"));
         pg.setAadhaarNumber("12345");
         pg.setImages(List.of(image("studentpg/1"), image("studentpg/2"), image("studentpg/3")));
+        stubOwnedUploads("owner-1", "studentpg/1", "studentpg/2", "studentpg/3");
 
         assertThatThrownBy(() -> pgService.addPG(pg))
                 .isInstanceOf(IllegalArgumentException.class)

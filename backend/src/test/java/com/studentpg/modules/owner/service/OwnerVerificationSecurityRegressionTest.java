@@ -87,7 +87,8 @@ class OwnerVerificationSecurityRegressionTest {
                 mock(com.studentpg.security.jwt.JwtService.class),
                 cloudinaryService,
                 mock(com.studentpg.infrastructure.email.EmailService.class),
-                mock(org.springframework.security.crypto.password.PasswordEncoder.class)
+                mock(org.springframework.security.crypto.password.PasswordEncoder.class),
+                mongoTemplate
         );
 
         adminService = new AdminService(
@@ -142,6 +143,12 @@ class OwnerVerificationSecurityRegressionTest {
                     "format", "pdf",
                     "resourceType", "image"
             ));
+            when(mongoTemplate.findAndModify(
+                    any(org.springframework.data.mongodb.core.query.Query.class),
+                    any(org.springframework.data.mongodb.core.query.Update.class),
+                    any(org.springframework.data.mongodb.core.FindAndModifyOptions.class),
+                    eq(Owner.class)
+            )).thenReturn(owner);
 
             OwnerVerificationRequest request = new OwnerVerificationRequest();
             request.setLegalName("Balwinder Singh");
@@ -165,7 +172,13 @@ class OwnerVerificationSecurityRegressionTest {
             // Critical: verificationDocumentUrl MUST be null so no public CDN URL is exposed
             assertThat(owner.getVerificationDocumentUrl()).isNull();
 
-            verify(ownerRepository).save(owner);
+            verify(mongoTemplate).findAndModify(
+                    any(org.springframework.data.mongodb.core.query.Query.class),
+                    any(org.springframework.data.mongodb.core.query.Update.class),
+                    any(org.springframework.data.mongodb.core.FindAndModifyOptions.class),
+                    eq(Owner.class)
+            );
+            verify(ownerRepository, never()).save(any(Owner.class));
             verify(cloudinaryService).uploadVerificationDocument(any());
         }
 
@@ -186,6 +199,13 @@ class OwnerVerificationSecurityRegressionTest {
                     "format", "png",
                     "resourceType", "image"
             ));
+            when(mongoTemplate.findAndModify(
+                    any(org.springframework.data.mongodb.core.query.Query.class),
+                    any(org.springframework.data.mongodb.core.query.Update.class),
+                    any(org.springframework.data.mongodb.core.FindAndModifyOptions.class),
+                    eq(Owner.class)
+            )).thenReturn(owner);
+            when(mongoTemplate.exists(any(org.springframework.data.mongodb.core.query.Query.class), eq(Owner.class))).thenReturn(false);
 
             OwnerVerificationRequest request = new OwnerVerificationRequest();
             request.setLegalName("Balwinder Singh");
@@ -429,13 +449,14 @@ class OwnerVerificationSecurityRegressionTest {
 
             UnassignedImageUpload uploadByAlice = new UnassignedImageUpload("studentpg/img-alice-1", "owner-alice", null);
             when(unassignedImageUploadRepository.findByPublicId("studentpg/img-alice-1")).thenReturn(Optional.of(uploadByAlice));
+            when(unassignedImageUploadRepository.deleteByPublicIdAndOwnerId("studentpg/img-alice-1", "owner-alice")).thenReturn(1L);
             when(pgRepository.existsByImagesPublicId("studentpg/img-alice-1")).thenReturn(false);
 
             String message = pgService.deleteUnassignedImage("studentpg/img-alice-1");
 
             assertThat(message).contains("cleaned up successfully");
             verify(cloudinaryService).deleteImage("studentpg/img-alice-1");
-            verify(unassignedImageUploadRepository).deleteByPublicId("studentpg/img-alice-1");
+            verify(unassignedImageUploadRepository).deleteByPublicIdAndOwnerId("studentpg/img-alice-1", "owner-alice");
         }
 
         @Test

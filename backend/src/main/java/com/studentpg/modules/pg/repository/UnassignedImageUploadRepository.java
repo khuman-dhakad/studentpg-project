@@ -11,5 +11,7 @@ public interface UnassignedImageUploadRepository extends MongoRepository<Unassig
 
     void deleteByPublicId(String publicId);
 
+    long deleteByPublicIdAndOwnerId(String publicId, String ownerId);
+
     boolean existsByPublicIdAndOwnerId(String publicId, String ownerId);
 }

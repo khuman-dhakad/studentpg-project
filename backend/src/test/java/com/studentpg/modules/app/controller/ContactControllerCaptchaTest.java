@@ -21,9 +21,12 @@ import org.springframework.test.context.TestPropertySource;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -142,5 +145,46 @@ class ContactControllerCaptchaTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void reportIssue_shouldUploadImagesToIsolatedIssueFolderOnly() throws Exception {
+        String captchaJson = mockMvc.perform(get("/api/public/captcha"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        JsonNode captcha = objectMapper.readTree(captchaJson);
+        String token = captcha.get("token").asText();
+        String question = captcha.get("question").asText();
+        String[] tokens = question.split("\\+");
+        int answer = Integer.parseInt(tokens[0].trim()) + Integer.parseInt(tokens[1].replace("= ?", "").trim());
+
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(10, 10, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.io.ByteArrayOutputStream pngOut = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "png", pngOut);
+        org.springframework.mock.web.MockMultipartFile evidence = new org.springframework.mock.web.MockMultipartFile(
+                "images", "evidence.png", "image/png", pngOut.toByteArray());
+
+        when(mongoTemplate.findAndModify(any(), any(), any(), eq(Document.class), eq("captcha_tokens")))
+                .thenReturn(new Document("answer", answer));
+        when(mongoTemplate.findAndModify(any(), any(), any(), eq(Document.class), eq("request_rate_limits")))
+                .thenReturn(new Document("count", 1));
+        when(cloudinaryService.uploadIssueImage(any()))
+                .thenReturn(new com.studentpg.modules.pg.entity.PGImage(
+                        "studentpg/issue-reports/ev-1",
+                        "https://res.cloudinary.com/demo/image/upload/v1/studentpg/issue-reports/ev-1.png"));
+
+        mockMvc.perform(multipart("/api/report-issue")
+                        .file(evidence)
+                        .param("title", "Broken listing photo")
+                        .param("detail", "The room image is incorrect and misleading.")
+                        .param("captchaToken", token)
+                        .param("captchaAnswer", String.valueOf(answer))
+                        .param("website", ""))
+                .andExpect(status().isOk());
+
+        verify(cloudinaryService).uploadIssueImage(any());
+        verify(cloudinaryService, never()).uploadImage(any());
     }
 }

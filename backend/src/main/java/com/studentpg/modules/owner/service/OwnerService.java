@@ -18,7 +18,13 @@ import com.studentpg.security.jwt.JwtService;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.mail.MailException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -41,7 +47,6 @@ import java.time.Instant;
  
 
 @Service
-@RequiredArgsConstructor
 public class OwnerService {
          
 
@@ -73,6 +78,37 @@ public class OwnerService {
     private final EmailService emailService;
 
     private final PasswordEncoder passwordEncoder;
+    private final MongoTemplate mongoTemplate;
+
+    @Autowired
+    public OwnerService(
+            OwnerRepository ownerRepository,
+            AdminRepository adminRepository,
+            JwtService jwtService,
+            CloudinaryService cloudinaryService,
+            EmailService emailService,
+            PasswordEncoder passwordEncoder,
+            @Autowired(required = false) MongoTemplate mongoTemplate
+    ) {
+        this.ownerRepository = ownerRepository;
+        this.adminRepository = adminRepository;
+        this.jwtService = jwtService;
+        this.cloudinaryService = cloudinaryService;
+        this.emailService = emailService;
+        this.passwordEncoder = passwordEncoder;
+        this.mongoTemplate = mongoTemplate;
+    }
+
+    public OwnerService(
+            OwnerRepository ownerRepository,
+            AdminRepository adminRepository,
+            JwtService jwtService,
+            CloudinaryService cloudinaryService,
+            EmailService emailService,
+            PasswordEncoder passwordEncoder
+    ) {
+        this(ownerRepository, adminRepository, jwtService, cloudinaryService, emailService, passwordEncoder, null);
+    }
 
     // =========================================================
     // GET LOGGED-IN OWNER
@@ -314,11 +350,18 @@ public class OwnerService {
         public String submitVerification(OwnerVerificationRequest request, MultipartFile document)
                         throws IOException {
                 Owner owner = getLoggedInOwner();
+                if (!owner.isActive()) {
+                        throw new IllegalStateException("Account is disabled.");
+                }
+                if (mongoTemplate == null) {
+                        throw new IllegalStateException("Verification persistence is unavailable.");
+                }
 
-                if (owner.getVerificationStatus() == VerificationStatus.VERIFIED) {
+                VerificationStatus oldStatus = owner.getVerificationStatus();
+                if (oldStatus == VerificationStatus.VERIFIED) {
                         throw new IllegalStateException("Your owner profile is already verified.");
                 }
-                if (owner.getVerificationStatus() == VerificationStatus.PENDING) {
+                if (oldStatus == VerificationStatus.PENDING) {
                         throw new IllegalStateException("Your verification is already under review.");
                 }
                 if (document == null || document.isEmpty()) {
@@ -342,50 +385,159 @@ public class OwnerService {
                 if (!legalName.matches("^[\\p{L}][\\p{L} .'-]{1,99}$")) {
                         throw new IllegalArgumentException("Full legal name contains invalid characters.");
                 }
-                String documentType = request.getDocumentType().trim().toUpperCase();
-                String documentNumber = request.getDocumentNumber().replaceAll("[\\s-]", "").toUpperCase();
+                String documentType = request.getDocumentType().trim().toUpperCase(java.util.Locale.ROOT);
+                String documentNumber = request.getDocumentNumber().replaceAll("[\\s-]", "").toUpperCase(java.util.Locale.ROOT);
                 validateDocumentNumber(documentType, documentNumber);
 
-                                if (owner.getVerificationDocumentPublicId() != null && !owner.getVerificationDocumentPublicId().isBlank()) {
-                        try {
-                                cloudinaryService.deleteVerificationDocument(owner.getVerificationDocumentPublicId());
-                        } catch (Exception ex) {
-                                logger.warn("Failed to delete previous verification document {}: {}", owner.getVerificationDocumentPublicId(), ex.getMessage());
-                        }
-                }
+                String oldPublicId = owner.getVerificationDocumentPublicId();
+                String oldResourceType = owner.getVerificationDocumentResourceType();
 
+                // 1. Upload the new document FIRST so any upload failure preserves the old document and DB record intact.
                 Map<String, String> uploadedDocument;
                 try {
                         uploadedDocument = cloudinaryService.uploadVerificationDocument(document);
-                } catch (IOException exception) {
-                        logger.error("Verification document upload failed for owner {}", owner.getId(), exception);
+                } catch (IOException | RuntimeException exception) {
+                        logger.error("Verification document upload failed for owner {} ({})", owner.getId(), exception.getClass().getSimpleName());
                         throw new IllegalStateException("Document upload failed. Please try again in a moment.");
                 }
 
+                String newPublicId = uploadedDocument != null ? uploadedDocument.get("publicId") : null;
+                if (newPublicId == null || newPublicId.isBlank()) {
+                        throw new IllegalStateException("Document upload failed. Please try again in a moment.");
+                }
+                String newFormat = uploadedDocument.get("format");
+                String newResourceType = uploadedDocument.get("resourceType");
+                String maskedDocumentNumber = "AADHAAR".equalsIgnoreCase(documentType)
+                        ? com.studentpg.common.util.AadhaarUtils.mask(documentNumber)
+                        : documentNumber;
+                String safeFilename = document.getOriginalFilename() == null
+                        ? "verification-document"
+                        : document.getOriginalFilename().replaceAll("[^A-Za-z0-9._-]", "_");
+                Instant submittedAt = Instant.now();
+
+                // 2. Persist atomically (guards against concurrent KYC replacement requests).
+                try {
+                        Query guardQuery = new Query(Criteria.where("_id").is(owner.getId())
+                                .and("verificationStatus").is(oldStatus)
+                                .and("verificationDocumentPublicId").is(oldPublicId));
+                        Update update = new Update()
+                                .set("verificationLegalName", legalName)
+                                .set("verificationDocumentType", documentType)
+                                .set("verificationDocumentNumber", maskedDocumentNumber)
+                                .unset("verificationDocumentData")
+                                .set("verificationDocumentContentType", contentType)
+                                .set("verificationDocumentFilename", safeFilename)
+                                .set("verificationDocumentUrl", null)
+                                .set("verificationDocumentPublicId", newPublicId)
+                                .set("verificationDocumentFormat", newFormat)
+                                .set("verificationDocumentResourceType", newResourceType)
+                                .set("verificationStatus", VerificationStatus.PENDING)
+                                .set("verificationSubmittedAt", submittedAt)
+                                .set("verificationReviewedAt", null)
+                                .set("verificationReviewedBy", null)
+                                .set("verifiedAt", null)
+                                .set("verificationRejectionReason", null);
+                        Owner updated = mongoTemplate.findAndModify(
+                                guardQuery,
+                                update,
+                                FindAndModifyOptions.options().returnNew(true),
+                                Owner.class
+                        );
+                        if (updated == null) {
+                                // Definite atomic conflict: MongoDB confirmed our update did not match/apply.
+                                cleanupNewVerificationUploadIfUnreferenced(owner.getId(), newPublicId, newResourceType);
+                                throw new IllegalStateException("Your verification is already under review.");
+                        }
+                        syncVerificationFields(owner, legalName, documentType, maskedDocumentNumber, contentType,
+                                safeFilename, newPublicId, newFormat, newResourceType, submittedAt);
+                } catch (IllegalStateException ex) {
+                        throw ex;
+                } catch (RuntimeException persistenceEx) {
+                        // Ambiguous DB outcome (e.g., timeout after server commit): preserve the uploaded asset as a recoverable orphan.
+                        logger.error("Verification metadata persistence outcome is ambiguous for owner {} ({}); preserving uploaded asset for reconciliation",
+                                owner.getId(), persistenceEx.getClass().getSimpleName());
+                        throw new IllegalStateException("Unable to save verification submission. Please try again in a moment.");
+                }
+
+                // 3. ONLY AFTER successful persistence, delete old document when confirmed unreferenced by any owner record.
+                if (oldPublicId != null && !oldPublicId.isBlank() && !oldPublicId.equals(newPublicId)) {
+                        try {
+                                boolean stillReferenced = isVerificationPublicIdReferenced(oldPublicId);
+                                if (!stillReferenced) {
+                                        deleteVerificationAsset(oldPublicId, oldResourceType);
+                                }
+                        } catch (Exception ex) {
+                                logger.warn("Failed to delete previous verification document for owner {} ({})", owner.getId(), ex.getClass().getSimpleName());
+                        }
+                }
+
+                return "Verification submitted successfully. Our team will review your information.";
+        }
+
+        private void syncVerificationFields(
+                Owner owner,
+                String legalName,
+                String documentType,
+                String maskedDocumentNumber,
+                String contentType,
+                String safeFilename,
+                String newPublicId,
+                String newFormat,
+                String newResourceType,
+                Instant submittedAt
+        ) {
                 owner.setVerificationLegalName(legalName);
                 owner.setVerificationDocumentType(documentType);
-                owner.setVerificationDocumentNumber(
-                        "AADHAAR".equalsIgnoreCase(documentType)
-                                ? com.studentpg.common.util.AadhaarUtils.mask(documentNumber)
-                                : documentNumber
-                );
+                owner.setVerificationDocumentNumber(maskedDocumentNumber);
                 owner.setVerificationDocumentData(null);
                 owner.setVerificationDocumentContentType(contentType);
-                owner.setVerificationDocumentFilename(document.getOriginalFilename() == null
-                                ? "verification-document"
-                                : document.getOriginalFilename().replaceAll("[^A-Za-z0-9._-]", "_"));
+                owner.setVerificationDocumentFilename(safeFilename);
                 owner.setVerificationDocumentUrl(null);
-                owner.setVerificationDocumentPublicId(uploadedDocument.get("publicId"));
-                owner.setVerificationDocumentFormat(uploadedDocument.get("format"));
-                owner.setVerificationDocumentResourceType(uploadedDocument.get("resourceType"));
+                owner.setVerificationDocumentPublicId(newPublicId);
+                owner.setVerificationDocumentFormat(newFormat);
+                owner.setVerificationDocumentResourceType(newResourceType);
                 owner.setVerificationStatus(VerificationStatus.PENDING);
-                owner.setVerificationSubmittedAt(Instant.now());
+                owner.setVerificationSubmittedAt(submittedAt);
                 owner.setVerificationReviewedAt(null);
                 owner.setVerificationReviewedBy(null);
                 owner.setVerifiedAt(null);
                 owner.setVerificationRejectionReason(null);
-                ownerRepository.save(owner);
-                return "Verification submitted successfully. Our team will review your information.";
+        }
+
+        private void cleanupNewVerificationUploadIfUnreferenced(String ownerId, String newPublicId, String newResourceType) {
+                try {
+                        // Fail closed: only delete when DB confirms the owner exists and no record references this upload.
+                        Owner current = ownerRepository.findById(ownerId).orElse(null);
+                        if (current == null || newPublicId.equals(current.getVerificationDocumentPublicId())) {
+                                return;
+                        }
+                        if (isVerificationPublicIdReferenced(newPublicId)) {
+                                return;
+                        }
+                        deleteVerificationAsset(newPublicId, newResourceType);
+                } catch (Exception cleanupEx) {
+                        logger.warn("Unable to confirm or clean up unreferenced verification upload for owner {} ({})",
+                                ownerId, cleanupEx.getClass().getSimpleName());
+                }
+        }
+
+        private boolean isVerificationPublicIdReferenced(String publicId) {
+                if (mongoTemplate == null || publicId == null || publicId.isBlank()) {
+                        // Fail closed when reference state cannot be verified.
+                        return true;
+                }
+                return mongoTemplate.exists(
+                        Query.query(Criteria.where("verificationDocumentPublicId").is(publicId)),
+                        Owner.class
+                );
+        }
+
+        private void deleteVerificationAsset(String publicId, String resourceType) throws IOException {
+                if (resourceType == null || resourceType.isBlank()) {
+                        cloudinaryService.deleteVerificationDocument(publicId);
+                } else {
+                        cloudinaryService.deleteVerificationDocument(publicId, resourceType);
+                }
         }
 
         private void validateDocumentNumber(String documentType, String documentNumber) {

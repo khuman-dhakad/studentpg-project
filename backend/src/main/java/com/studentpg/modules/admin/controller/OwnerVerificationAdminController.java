@@ -32,10 +32,13 @@ public class OwnerVerificationAdminController {
     @GetMapping("/{ownerId}/document")
     public ResponseEntity<ByteArrayResource> getDocument(@PathVariable String ownerId) {
         AdminService.VerificationDocument document = adminService.getVerificationDocument(ownerId);
+        String safeFilename = (document.filename() == null || document.filename().isBlank())
+                ? "verification-document"
+                : document.filename().replaceAll("[^A-Za-z0-9._-]", "_");
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(document.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        "inline; filename=\"" + document.filename() + "\"")
+                        "inline; filename=\"" + safeFilename + "\"")
                 .body(new ByteArrayResource(document.data()));
     }
 

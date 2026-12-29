@@ -248,7 +248,7 @@ public class ContactController {
                 }
                 try {
                     if (cloudinaryService != null) {
-                        PGImage uploaded = cloudinaryService.uploadImage(img);
+                        PGImage uploaded = cloudinaryService.uploadIssueImage(img);
                         if (uploaded != null && uploaded.getUrl() != null) {
                             uploadedImageUrls.add(uploaded.getUrl());
                         }

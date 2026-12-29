@@ -89,22 +89,27 @@ public class AdminService {
 
         // 1. Try private/authenticated Cloudinary storage
         if (owner.getVerificationDocumentPublicId() != null && !owner.getVerificationDocumentPublicId().isBlank()) {
-            if (cloudinaryService != null) {
-                try {
-                    byte[] data = cloudinaryService.downloadVerificationDocument(
-                            owner.getVerificationDocumentPublicId(),
-                            owner.getVerificationDocumentFormat(),
-                            owner.getVerificationDocumentResourceType()
-                    );
-                    if (data != null && data.length > 0) {
-                        return new VerificationDocument(
-                                data,
-                                owner.getVerificationDocumentContentType() != null ? owner.getVerificationDocumentContentType() : "application/pdf",
-                                owner.getVerificationDocumentFilename() != null ? owner.getVerificationDocumentFilename() : "verification-document");
-                    }
-                } catch (Exception ex) {
-                    logger.error("Failed to download KYC document from Cloudinary for owner {}: {}", ownerId, ex.getMessage());
+            if (cloudinaryService == null) {
+                throw new IllegalStateException("Unable to retrieve verification document securely.");
+            }
+            try {
+                byte[] data = cloudinaryService.downloadVerificationDocument(
+                        owner.getVerificationDocumentPublicId(),
+                        owner.getVerificationDocumentFormat(),
+                        owner.getVerificationDocumentResourceType()
+                );
+                if (data == null || data.length == 0) {
+                    throw new IllegalStateException("Unable to retrieve verification document securely.");
                 }
+                return new VerificationDocument(
+                        data,
+                        owner.getVerificationDocumentContentType() != null ? owner.getVerificationDocumentContentType() : "application/pdf",
+                        owner.getVerificationDocumentFilename() != null ? owner.getVerificationDocumentFilename() : "verification-document");
+            } catch (IllegalStateException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                logger.error("Failed to download KYC document from Cloudinary for owner {} ({})", ownerId, ex.getClass().getSimpleName());
+                throw new IllegalStateException("Unable to retrieve verification document securely.");
             }
         }
 
@@ -144,13 +149,36 @@ public class AdminService {
                 allEntries = true
         )
         public String approveOwnerVerification(String ownerId) {
-                Owner owner = getOwnerForVerificationReview(ownerId);
-                owner.setVerificationStatus(VerificationStatus.VERIFIED);
-                owner.setVerificationReviewedAt(Instant.now());
-                owner.setVerifiedAt(Instant.now());
-                owner.setVerificationReviewedBy(getCurrentAdminEmail());
-                owner.setVerificationRejectionReason(null);
-                ownerRepository.save(owner);
+                if (mongoTemplate == null) {
+                        throw new IllegalStateException("Owner verification persistence is unavailable.");
+                }
+                if (ownerId == null || ownerId.isBlank()) {
+                        throw new IllegalArgumentException("Owner ID is required.");
+                }
+                Instant now = Instant.now();
+                org.springframework.data.mongodb.core.query.Query query =
+                        new org.springframework.data.mongodb.core.query.Query(
+                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(ownerId.trim())
+                                        .and("verificationStatus").is(VerificationStatus.PENDING));
+                org.springframework.data.mongodb.core.query.Update update =
+                        new org.springframework.data.mongodb.core.query.Update()
+                                .set("verificationStatus", VerificationStatus.VERIFIED)
+                                .set("verificationReviewedAt", now)
+                                .set("verifiedAt", now)
+                                .set("verificationReviewedBy", getCurrentAdminEmail())
+                                .set("verificationRejectionReason", null);
+                Owner updated = mongoTemplate.findAndModify(
+                        query,
+                        update,
+                        org.springframework.data.mongodb.core.FindAndModifyOptions.options().returnNew(true),
+                        Owner.class
+                );
+                if (updated == null) {
+                        if (ownerRepository.findById(ownerId.trim()).isEmpty()) {
+                                throw new IllegalArgumentException("Owner not found.");
+                        }
+                        throw new ConflictException("Owner verification status has already changed. Please refresh and review again.");
+                }
                 return "Owner verification approved successfully.";
         }
 
@@ -162,23 +190,37 @@ public class AdminService {
                 if (reason == null || reason.isBlank()) {
                         throw new IllegalArgumentException("Rejection reason is required.");
                 }
-                Owner owner = getOwnerForVerificationReview(ownerId);
-                owner.setVerificationStatus(VerificationStatus.REJECTED);
-                owner.setVerificationReviewedAt(Instant.now());
-                owner.setVerifiedAt(null);
-                owner.setVerificationReviewedBy(getCurrentAdminEmail());
-                owner.setVerificationRejectionReason(reason.trim());
-                ownerRepository.save(owner);
-                return "Owner verification rejected.";
-        }
-
-        private Owner getOwnerForVerificationReview(String ownerId) {
-                Owner owner = ownerRepository.findById(ownerId)
-                                .orElseThrow(() -> new IllegalArgumentException("Owner not found."));
-                if (owner.getVerificationStatus() != VerificationStatus.PENDING) {
-                        throw new IllegalStateException("Only pending owner verifications can be reviewed.");
+                if (mongoTemplate == null) {
+                        throw new IllegalStateException("Owner verification persistence is unavailable.");
                 }
-                return owner;
+                if (ownerId == null || ownerId.isBlank()) {
+                        throw new IllegalArgumentException("Owner ID is required.");
+                }
+                Instant now = Instant.now();
+                org.springframework.data.mongodb.core.query.Query query =
+                        new org.springframework.data.mongodb.core.query.Query(
+                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(ownerId.trim())
+                                        .and("verificationStatus").is(VerificationStatus.PENDING));
+                org.springframework.data.mongodb.core.query.Update update =
+                        new org.springframework.data.mongodb.core.query.Update()
+                                .set("verificationStatus", VerificationStatus.REJECTED)
+                                .set("verificationReviewedAt", now)
+                                .set("verifiedAt", null)
+                                .set("verificationReviewedBy", getCurrentAdminEmail())
+                                .set("verificationRejectionReason", reason.trim());
+                Owner updated = mongoTemplate.findAndModify(
+                        query,
+                        update,
+                        org.springframework.data.mongodb.core.FindAndModifyOptions.options().returnNew(true),
+                        Owner.class
+                );
+                if (updated == null) {
+                        if (ownerRepository.findById(ownerId.trim()).isEmpty()) {
+                                throw new IllegalArgumentException("Owner not found.");
+                        }
+                        throw new ConflictException("Owner verification status has already changed. Please refresh and review again.");
+                }
+                return "Owner verification rejected.";
         }
 
             private OwnerVerificationAdminResponse toOwnerVerificationResponse(Owner owner) {
@@ -619,6 +661,7 @@ public PG createPG(PG pg) {
     if (pg.getSubmittedAt() == null) {
         pg.setSubmittedAt(Instant.now());
     }
+    validateAdminPgImages(pg.getImages(), List.of());
     pg.setContactPhone(null);
     pg.setConfirmContactPhone(null);
     pg.setAadhaarNumber(null);
@@ -644,6 +687,10 @@ public PG updatePG(String id, PG updatedPG) {
     if (updatedPG.isFeatured() && !existing.isFeatured()
             && pgRepository.countByIsFeaturedTrue() >= MAX_FEATURED_PGS) {
         throw new ConflictException("Maximum " + MAX_FEATURED_PGS + " featured PGs allowed. Please unfeature one first.");
+    }
+
+    if (updatedPG.getImages() != null && !updatedPG.getImages().isEmpty()) {
+        validateAdminPgImages(updatedPG.getImages(), existing.getImages());
     }
 
     existing.setPgName(updatedPG.getPgName());
@@ -682,6 +729,46 @@ public PG updatePG(String id, PG updatedPG) {
     }
     PG saved = pgRepository.save(existing);
     return enrichPGForAdmin(saved);
+}
+
+private void validateAdminPgImages(List<PGImage> submittedImages, List<PGImage> existingImages) {
+    if (submittedImages == null || submittedImages.isEmpty()) {
+        return;
+    }
+    java.util.Map<String, PGImage> existingByPublicId = new java.util.HashMap<>();
+    if (existingImages != null) {
+        for (PGImage existing : existingImages) {
+            if (existing != null && existing.getPublicId() != null && !existing.getPublicId().isBlank()) {
+                existingByPublicId.put(existing.getPublicId(), existing);
+            }
+        }
+    }
+    java.util.Set<String> seenPublicIds = new java.util.HashSet<>();
+    String cloudName = cloudinaryService != null ? cloudinaryService.getCloudName() : null;
+    for (PGImage img : submittedImages) {
+        if (img == null || img.getPublicId() == null || img.getPublicId().isBlank()
+                || img.getUrl() == null || img.getUrl().isBlank()) {
+            throw new IllegalArgumentException("Invalid image entry.");
+        }
+        String publicId = img.getPublicId();
+        if (!seenPublicIds.add(publicId)) {
+            throw new IllegalArgumentException("Duplicate image public IDs are not allowed.");
+        }
+        PGImage unchanged = existingByPublicId.get(publicId);
+        if (unchanged != null) {
+            if (!java.util.Objects.equals(unchanged.getUrl(), img.getUrl())) {
+                throw new IllegalArgumentException("Modifying existing image URLs is not allowed.");
+            }
+            continue;
+        }
+        if (!com.studentpg.modules.pg.service.PGService.isSafePgAssetPublicId(publicId)
+                || !com.studentpg.modules.pg.service.PGService.isValidPgImageUrl(publicId, img.getUrl(), cloudName)) {
+            throw new IllegalArgumentException("Invalid image URL or public ID.");
+        }
+        if (pgRepository.existsByImagesPublicId(publicId)) {
+            throw new IllegalStateException("Image is already assigned to another PG listing.");
+        }
+    }
 }
 
 @CacheEvict(
@@ -742,20 +829,24 @@ public String deletePG(String id) {
             .findById(id.trim())
             .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
 
+    pgRepository.delete(pg);
+
     if (cloudinaryService != null && pg.getImages() != null) {
         for (PGImage img : pg.getImages()) {
-            if (img != null && img.getPublicId() != null && !img.getPublicId().isBlank()) {
+            if (img != null && img.getPublicId() != null && !img.getPublicId().isBlank()
+                    && com.studentpg.modules.pg.service.PGService.isSafePgAssetPublicId(img.getPublicId())) {
                 try {
-                    cloudinaryService.deleteImage(img.getPublicId());
+                    if (!pgRepository.existsByImagesPublicId(img.getPublicId())) {
+                        cloudinaryService.deleteImage(img.getPublicId());
+                    }
                 } catch (Exception ex) {
-                    logger.warn("Failed to delete Cloudinary image {} for PG {}: {}",
-                            img.getPublicId(), id, ex.getMessage());
+                    logger.warn("Failed to delete Cloudinary image for PG {} ({})",
+                            id, ex.getClass().getSimpleName());
                 }
             }
         }
     }
 
-    pgRepository.delete(pg);
     return "PG deleted successfully.";
 }
 

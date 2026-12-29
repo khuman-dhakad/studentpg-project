@@ -5,6 +5,7 @@ import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.repository.OwnerRepository;
 import com.studentpg.modules.pg.repository.PGRepository;
+import com.studentpg.modules.pg.repository.UnassignedImageUploadRepository;
 import com.studentpg.modules.pg.service.PGService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +39,9 @@ class PGEnumAndCleanupRegressionTest {
 
     @Mock
     private CloudinaryService cloudinaryService;
+
+    @Mock
+    private UnassignedImageUploadRepository unassignedImageUploadRepository;
 
     @InjectMocks
     private PGService pgService;
@@ -121,11 +125,14 @@ class PGEnumAndCleanupRegressionTest {
         }
 
         @Test
-        @DisplayName("Deleting unassigned image succeeds when not referenced by any PG")
+        @DisplayName("Deleting unassigned image succeeds when owned by caller and not referenced by any PG")
         void deleteUnassignedImageSuccess() throws IOException {
             authenticateOwner("owner@studentpg.com");
             String publicId = "studentpg/temp_img_12345";
             when(pgRepository.existsByImagesPublicId(publicId)).thenReturn(false);
+            when(unassignedImageUploadRepository.findByPublicId(publicId))
+                    .thenReturn(Optional.of(new com.studentpg.modules.pg.entity.UnassignedImageUpload(publicId, "owner-123", java.time.Instant.now())));
+            when(unassignedImageUploadRepository.deleteByPublicIdAndOwnerId(publicId, "owner-123")).thenReturn(1L);
 
             String result = pgService.deleteUnassignedImage(publicId);
 
@@ -157,6 +164,10 @@ class PGEnumAndCleanupRegressionTest {
                     .hasMessage("Invalid image public ID.");
 
             assertThatThrownBy(() -> pgService.deleteUnassignedImage("studentpg/owner-verifications/doc_123"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Invalid image public ID.");
+
+            assertThatThrownBy(() -> pgService.deleteUnassignedImage("studentpg/issue-reports/evidence_123"))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessage("Invalid image public ID.");
 

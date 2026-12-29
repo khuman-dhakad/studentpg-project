@@ -67,4 +67,20 @@ class OwnerVerificationAdminControllerTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().getByteArray()).isEqualTo(docBytes);
     }
+
+    @Test
+    @DisplayName("GET /{ownerId}/document sanitizes Content-Disposition filename against header injection")
+    void getDocumentSanitizesFilename() {
+        byte[] docBytes = "%PDF-1.4 test".getBytes();
+        when(adminService.getVerificationDocument("owner-123"))
+                .thenReturn(new AdminService.VerificationDocument(
+                        docBytes, "application/pdf", "../../aadhaar\"\r\nX-Injected: evil.pdf"));
+
+        ResponseEntity<ByteArrayResource> response = controller.getDocument("owner-123");
+
+        String disposition = response.getHeaders().getFirst("Content-Disposition");
+        assertThat(disposition).startsWith("inline; filename=\"");
+        assertThat(disposition).doesNotContain("\r", "\n", "/", "X-Injected:");
+        assertThat(disposition).isEqualTo("inline; filename=\".._.._aadhaar___X-Injected__evil.pdf\"");
+    }
 }
