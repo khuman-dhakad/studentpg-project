@@ -28,8 +28,13 @@ export async function GET(request: NextRequest, context: RouteContext) {
 export async function PUT(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
+    const expectedVersion = request.nextUrl.searchParams.get('expectedVersion');
+    const targetUrl =
+      expectedVersion !== null
+        ? `${BACKEND_ENDPOINTS.PGS.BY_ID(id)}?expectedVersion=${encodeURIComponent(expectedVersion)}`
+        : BACKEND_ENDPOINTS.PGS.BY_ID(id);
     const body = await request.json();
-    const updatedProperty = await backendClient.put<PG>(BACKEND_ENDPOINTS.PGS.BY_ID(id), body);
+    const updatedProperty = await backendClient.put<PG>(targetUrl, body);
     return NextResponse.json(updatedProperty);
   } catch (error: unknown) {
     const err = error as { status?: number; message?: string; errors?: unknown };
@@ -46,8 +51,13 @@ export async function PUT(request: NextRequest, context: RouteContext) {
 export async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
+    const expectedVersion = request.nextUrl.searchParams.get('expectedVersion');
+    const targetUrl =
+      expectedVersion !== null
+        ? `${BACKEND_ENDPOINTS.PGS.BY_ID(id)}?expectedVersion=${encodeURIComponent(expectedVersion)}`
+        : BACKEND_ENDPOINTS.PGS.BY_ID(id);
     const feedback = await backendClient.delete<string | { success?: boolean; message?: string }>(
-      BACKEND_ENDPOINTS.PGS.BY_ID(id)
+      targetUrl
     );
     const message =
       typeof feedback === 'string'

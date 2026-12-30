@@ -3,6 +3,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import type { PG, PropertyType } from '@/types/pg.types';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
+import { appendExpectedVersion, toJsonExpectedVersion } from '@/lib/pgVersion';
 import { PGDetailsModal } from './PGDetailsModal';
 
 const MAX_FEATURED = 6;
@@ -112,7 +113,7 @@ export function AdminPGList({
   const [actionState, setActionState] = useState<ActionState>({ id: null, type: null });
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectingTarget, setRejectingTarget] = useState<{ id: string; version: number | null | undefined } | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
   // Create / Edit modal state
@@ -137,16 +138,24 @@ export function AdminPGList({
     setTimeout(() => setSuccessMsg(null), 4000);
   };
 
-  const approve = async (id: string) => {
+  const isEligibleForFeatured = (pg: PG) =>
+    pg.approvalStatus === 'APPROVED' &&
+    pg.published !== false &&
+    pg.ownerVerificationStatus === 'VERIFIED';
+
+  const approve = async (pg: PG) => {
     setError(null);
-    setActionState({ id, type: 'approve' });
+    setActionState({ id: pg.id, type: 'approve' });
     try {
-      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.APPROVE_PG(id), {
+      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.APPROVE_PG(pg.id), {
         method: 'PUT',
         credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expectedVersion: toJsonExpectedVersion(pg.version) }),
       });
       if (!response.ok) {
         if (response.status === 409) {
+          setSelectedPG(null);
           await onActionCompleted?.();
         }
         throw new Error(await readErrorMessage(response, 'Failed to approve PG listing.'));
@@ -161,14 +170,14 @@ export function AdminPGList({
     }
   };
 
-  const openRejectDialog = (id: string) => {
-    setRejectingId(id);
+  const openRejectDialog = (pg: PG) => {
+    setRejectingTarget({ id: pg.id, version: pg.version });
     setRejectReason('');
     setError(null);
   };
 
   const reject = async () => {
-    if (!rejectingId) return;
+    if (!rejectingTarget) return;
     const trimmedReason = rejectReason.trim();
     if (!trimmedReason) {
       setError('Rejection reason is mandatory and cannot be blank.');
@@ -176,21 +185,27 @@ export function AdminPGList({
     }
 
     setError(null);
-    setActionState({ id: rejectingId, type: 'reject' });
+    setActionState({ id: rejectingTarget.id, type: 'reject' });
     try {
-      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.REJECT_PG(rejectingId), {
+      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.REJECT_PG(rejectingTarget.id), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: trimmedReason }),
+        body: JSON.stringify({
+          reason: trimmedReason,
+          expectedVersion: toJsonExpectedVersion(rejectingTarget.version),
+        }),
       });
       if (!response.ok) {
         if (response.status === 409) {
+          setRejectingTarget(null);
+          setRejectReason('');
+          setSelectedPG(null);
           await onActionCompleted?.();
         }
         throw new Error(await readErrorMessage(response, 'Failed to reject PG listing.'));
       }
-      setRejectingId(null);
+      setRejectingTarget(null);
       setRejectReason('');
       setSelectedPG(null);
       notifySuccess('PG listing rejected with reason saved.');
@@ -211,7 +226,10 @@ export function AdminPGList({
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ published: nextPublished }),
+        body: JSON.stringify({
+          published: nextPublished,
+          expectedVersion: toJsonExpectedVersion(pg.version),
+        }),
       });
       if (!response.ok) {
         if (response.status === 409) {
@@ -230,6 +248,10 @@ export function AdminPGList({
 
   const toggleFeatured = async (pg: PG) => {
     const nextFeatured = !pg.isFeatured;
+    if (nextFeatured && !isEligibleForFeatured(pg)) {
+      setError('Only approved, published listings owned by verified owners can be featured.');
+      return;
+    }
     if (nextFeatured && featuredCount >= MAX_FEATURED) {
       setError(`Maximum ${MAX_FEATURED} featured PGs allowed. Please unfeature one first.`);
       return;
@@ -241,7 +263,10 @@ export function AdminPGList({
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ featured: nextFeatured }),
+        body: JSON.stringify({
+          featured: nextFeatured,
+          expectedVersion: toJsonExpectedVersion(pg.version),
+        }),
       });
       if (!response.ok) {
         if (response.status === 409) {
@@ -265,12 +290,16 @@ export function AdminPGList({
     setError(null);
     setActionState({ id: pg.id, type: 'delete' });
     try {
-      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.BY_ID(pg.id), {
-        method: 'DELETE',
-        credentials: 'include',
-      });
+      const response = await fetch(
+        appendExpectedVersion(BACKEND_ENDPOINTS.ADMIN.BY_ID(pg.id), pg.version),
+        {
+          method: 'DELETE',
+          credentials: 'include',
+        }
+      );
       if (!response.ok) {
         if (response.status === 409) {
+          setSelectedPG(null);
           await onActionCompleted?.();
         }
         throw new Error(await readErrorMessage(response, 'Failed to delete PG listing.'));
@@ -350,7 +379,9 @@ export function AdminPGList({
         published: editingPg?.published ?? true,
       };
       const response = await fetch(
-        isEdit ? BACKEND_ENDPOINTS.ADMIN.BY_ID(editingPg.id) : BACKEND_ENDPOINTS.ADMIN.PGS,
+        isEdit
+          ? appendExpectedVersion(BACKEND_ENDPOINTS.ADMIN.BY_ID(editingPg.id), editingPg.version)
+          : BACKEND_ENDPOINTS.ADMIN.PGS,
         {
           method: isEdit ? 'PUT' : 'POST',
           credentials: 'include',
@@ -495,7 +526,7 @@ export function AdminPGList({
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => approve(item.id)}
+                      onClick={() => approve(item)}
                       className="rounded-xl bg-[#059669] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#047857] disabled:opacity-50 cursor-pointer"
                     >
                       Approve
@@ -503,7 +534,7 @@ export function AdminPGList({
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => openRejectDialog(item.id)}
+                      onClick={() => openRejectDialog(item)}
                       className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
                     >
                       Reject
@@ -522,9 +553,18 @@ export function AdminPGList({
                 )}
                 <button
                   type="button"
-                  disabled={isBusy || (!item.isFeatured && featuredCount >= MAX_FEATURED)}
+                  disabled={
+                    isBusy ||
+                    (!item.isFeatured && (featuredCount >= MAX_FEATURED || !isEligibleForFeatured(item)))
+                  }
                   onClick={() => toggleFeatured(item)}
-                  title={!item.isFeatured && featuredCount >= MAX_FEATURED ? 'Max 6 featured PGs limit reached' : undefined}
+                  title={
+                    !item.isFeatured && !isEligibleForFeatured(item)
+                      ? 'Only approved, published listings with verified owners can be featured'
+                      : !item.isFeatured && featuredCount >= MAX_FEATURED
+                        ? 'Max 6 featured PGs limit reached'
+                        : undefined
+                  }
                   className={`rounded-xl border px-3 py-1.5 text-xs font-bold disabled:opacity-50 cursor-pointer ${
                     item.isFeatured
                       ? 'border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200'
@@ -552,16 +592,16 @@ export function AdminPGList({
         <PGDetailsModal
           pg={selectedPG}
           onClose={() => setSelectedPG(null)}
-          onApprove={selectedPG.approvalStatus === 'PENDING' ? approve : undefined}
-          onReject={selectedPG.approvalStatus === 'PENDING' ? openRejectDialog : undefined}
+          onApprove={selectedPG.approvalStatus === 'PENDING' ? () => approve(selectedPG) : undefined}
+          onReject={selectedPG.approvalStatus === 'PENDING' ? () => openRejectDialog(selectedPG) : undefined}
         />
       )}
 
       {/* MANDATORY REJECTION REASON MODAL */}
-      {rejectingId && (
+      {rejectingTarget && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
-          onClick={() => setRejectingId(null)}
+          onClick={() => setRejectingTarget(null)}
         >
           <div
             className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4"
@@ -582,7 +622,7 @@ export function AdminPGList({
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setRejectingId(null)}
+                onClick={() => setRejectingTarget(null)}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 cursor-pointer"
               >
                 Cancel

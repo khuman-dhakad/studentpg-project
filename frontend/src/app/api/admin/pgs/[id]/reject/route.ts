@@ -5,6 +5,7 @@ import { BACKEND_ENDPOINTS } from '@/api/endpoints';
 
 interface RejectRequestBody {
   reason?: unknown;
+  expectedVersion?: unknown;
 }
 
 interface AdminActionResponse {
@@ -120,12 +121,17 @@ export async function POST(
      * =====================================================
      */
 
+    const forwardBody: { reason: string; expectedVersion?: unknown } = {
+      reason,
+    };
+    if ('expectedVersion' in body) {
+      forwardBody.expectedVersion = body.expectedVersion;
+    }
+
     const response =
       await backendClient.post<AdminActionResponse | string>(
         BACKEND_ENDPOINTS.ADMIN.REJECT_PG(id),
-        {
-          reason,
-        }
+        forwardBody
       );
 
     /*

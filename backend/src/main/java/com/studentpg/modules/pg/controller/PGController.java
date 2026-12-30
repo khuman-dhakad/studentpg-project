@@ -93,9 +93,10 @@ public class PGController {
     @PutMapping("/{id}")
     public ResponseEntity<MessageResponse> updatePG(
             @PathVariable String id,
+            @RequestParam(value = "expectedVersion", required = false) String expectedVersion,
             @Valid @RequestBody PG pg
     ) {
-        String message = pgService.updatePG(id, pg);
+        String message = pgService.updatePG(id, pg, expectedVersion);
         return ResponseEntity.ok(
                 new MessageResponse(true, message)
         );
@@ -108,9 +109,10 @@ public class PGController {
      */
     @DeleteMapping("/{id}")
     public ResponseEntity<MessageResponse> deletePG(
-            @PathVariable String id
+            @PathVariable String id,
+            @RequestParam(value = "expectedVersion", required = false) String expectedVersion
     ) {
-        String message = pgService.deletePG(id);
+        String message = pgService.deletePG(id, expectedVersion);
         return ResponseEntity.ok(
                 new MessageResponse(true, message)
         );
@@ -159,9 +161,10 @@ public class PGController {
     )
     public ResponseEntity<MessageResponse> uploadImages(
             @PathVariable String pgId,
-            @RequestParam("images") MultipartFile[] images
+            @RequestParam("images") MultipartFile[] images,
+            @RequestParam(value = "expectedVersion", required = false) String expectedVersion
     ) throws IOException {
-        String message = pgService.uploadImages(pgId, images);
+        String message = pgService.uploadImages(pgId, images, expectedVersion);
         return ResponseEntity.ok(
                 new MessageResponse(true, message)
         );
@@ -175,9 +178,10 @@ public class PGController {
     @DeleteMapping("/{pgId}/images")
     public ResponseEntity<MessageResponse> deleteImage(
             @PathVariable String pgId,
-            @RequestParam String publicId
+            @RequestParam String publicId,
+            @RequestParam(value = "expectedVersion", required = false) String expectedVersion
     ) throws IOException {
-        String message = pgService.deleteImage(pgId, publicId);
+        String message = pgService.deleteImage(pgId, publicId, expectedVersion);
         return ResponseEntity.ok(
                 new MessageResponse(true, message)
         );
@@ -195,11 +199,12 @@ public class PGController {
     public ResponseEntity<MessageResponse> replaceImage(
             @PathVariable String pgId,
             @RequestParam String publicId,
-            @RequestParam("image") MultipartFile image
+            @RequestParam("image") MultipartFile image,
+            @RequestParam(value = "expectedVersion", required = false) String expectedVersion
     ) throws IOException {
-        String message = pgService.replaceImage(pgId, publicId, image);
+        String message = pgService.replaceImage(pgId, publicId, image, expectedVersion);
         return ResponseEntity.ok(
                 new MessageResponse(true, message)
         );
     }
-}
+}

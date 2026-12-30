@@ -84,6 +84,11 @@ class Batch1MongoAtomicityIntegrationTest {
         mongoTemplate.dropCollection("pgs");
         mongoTemplate.dropCollection("owners");
         mongoTemplate.dropCollection("unassigned_image_uploads");
+        mongoTemplate.dropCollection(com.studentpg.modules.pg.service.FeaturedPgLockService.COLLECTION_NAME);
+        mongoTemplate.createCollection("pgs");
+        mongoTemplate.createCollection("owners");
+        mongoTemplate.insert(new Document("_id", com.studentpg.modules.pg.service.FeaturedPgLockService.LOCK_ID)
+                .append("rev", 0L), com.studentpg.modules.pg.service.FeaturedPgLockService.COLLECTION_NAME);
         mongoTemplate.indexOps(UnassignedImageUpload.class)
                 .ensureIndex(new Index().on("publicId", Sort.Direction.ASC).unique());
         mongoTemplate.indexOps("pgs").ensureIndex(
@@ -99,11 +104,16 @@ class Batch1MongoAtomicityIntegrationTest {
         cloudinaryService = mock(CloudinaryService.class);
         when(cloudinaryService.getCloudName()).thenReturn(CLOUD_NAME);
 
-        pgService = new PGService(pgRepository, ownerRepository, cloudinaryService, unassignedRepo);
+        org.springframework.data.mongodb.MongoTransactionManager txManager =
+                new org.springframework.data.mongodb.MongoTransactionManager(mongoTemplate.getMongoDatabaseFactory());
+        com.studentpg.modules.pg.service.FeaturedPgLockService lockService =
+                new com.studentpg.modules.pg.service.FeaturedPgLockService(mongoTemplate, txManager);
+
+        pgService = new PGService(pgRepository, ownerRepository, cloudinaryService, unassignedRepo, mongoTemplate, lockService);
         ownerService = new OwnerService(
                 ownerRepository, adminRepository, mock(JwtService.class), cloudinaryService,
                 mock(EmailService.class), mock(PasswordEncoder.class), mongoTemplate);
-        adminService = new AdminService(pgRepository, ownerRepository, cloudinaryService, mongoTemplate, unassignedRepo);
+        adminService = new AdminService(pgRepository, ownerRepository, cloudinaryService, mongoTemplate, unassignedRepo, lockService);
     }
 
     @AfterEach
@@ -569,9 +579,9 @@ class Batch1MongoAtomicityIntegrationTest {
                 authAs("admin1@studentpg.in", "ADMIN");
                 try {
                     start.await();
-                    adminService.approvePG(saved.getId());
+                    adminService.approvePG(saved.getId(), com.studentpg.common.util.PGVersionToken.Expectation.numeric(saved.getVersion()));
                     wins.incrementAndGet();
-                } catch (OptimisticLockingFailureException | IllegalStateException ex) {
+                } catch (ConflictException | OptimisticLockingFailureException | IllegalStateException ex) {
                     conflicts.incrementAndGet();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -583,9 +593,9 @@ class Batch1MongoAtomicityIntegrationTest {
                 authAs("admin2@studentpg.in", "ADMIN");
                 try {
                     start.await();
-                    adminService.rejectPG(saved.getId(), "Missing details");
+                    adminService.rejectPG(saved.getId(), "Missing details", com.studentpg.common.util.PGVersionToken.Expectation.numeric(saved.getVersion()));
                     wins.incrementAndGet();
-                } catch (OptimisticLockingFailureException | IllegalStateException ex) {
+                } catch (ConflictException | OptimisticLockingFailureException | IllegalStateException ex) {
                     conflicts.incrementAndGet();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -644,11 +654,17 @@ class Batch1MongoAtomicityIntegrationTest {
                         new Document("publicId", "studentpg/l3").append("url", img("l3").getUrl())
                 )), "pgs");
 
+        // Legacy PG without version rejects omitted version and requires explicit "legacy" token once, then enforces version=0L.
         authAs(owner.getEmail(), "OWNER");
         PG firstLegacyEdit = pg(List.of(img("l1"), img("l2"), img("l3")));
         firstLegacyEdit.setPgName("Legacy PG Updated");
-        pgService.updatePG("pg-legacy-edit", firstLegacyEdit);
+        assertThatThrownBy(() -> pgService.updatePG("pg-legacy-edit", firstLegacyEdit))
+                .isInstanceOf(ConflictException.class);
+        pgService.updatePG("pg-legacy-edit", firstLegacyEdit, "legacy");
         assertThat(pgRepository.findById("pg-legacy-edit").orElseThrow().getVersion()).isEqualTo(0L);
+
+        assertThatThrownBy(() -> pgService.updatePG("pg-legacy-edit", firstLegacyEdit, "legacy"))
+                .isInstanceOf(ConflictException.class);
 
         PG secondMissingVerEdit = pg(List.of(img("l1"), img("l2"), img("l3")));
         secondMissingVerEdit.setPgName("Should Fail Without Version");
@@ -684,9 +700,9 @@ class Batch1MongoAtomicityIntegrationTest {
                 authAs(owner.getEmail(), "OWNER");
                 try {
                     start.await();
-                    pgService.deletePG(fresh.getId());
+                    pgService.deletePG(fresh.getId(), String.valueOf(fresh.getVersion()));
                     wins.incrementAndGet();
-                } catch (OptimisticLockingFailureException | com.studentpg.common.exception.ResourceNotFoundException ex) {
+                } catch (ConflictException | OptimisticLockingFailureException | com.studentpg.common.exception.ResourceNotFoundException ex) {
                     conflicts.incrementAndGet();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -732,7 +748,7 @@ class Batch1MongoAtomicityIntegrationTest {
         PG savedImgPg = pgRepository.save(imgPg);
         PG staleReplacer = pgRepository.findById(savedImgPg.getId()).orElseThrow();
         authAs(owner.getEmail(), "OWNER");
-        pgService.deleteImage(savedImgPg.getId(), "studentpg/ir3");
+        pgService.deleteImage(savedImgPg.getId(), "studentpg/ir3", String.valueOf(savedImgPg.getVersion()));
         staleReplacer.setImages(List.of(img("ir-new"), img("ir2"), img("ir3")));
         assertThatThrownBy(() -> pgRepository.save(staleReplacer))
                 .isInstanceOf(OptimisticLockingFailureException.class);

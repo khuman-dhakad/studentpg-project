@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { ROUTES } from '@/constants/routes';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
 import { uploadImageToCloudinary } from '@/lib/cloudinary';
+import { appendExpectedVersion } from '@/lib/pgVersion';
 
 import {
   ArrowLeft,
@@ -521,7 +522,11 @@ export default function EditPgPage() {
         pgName: form.pgName,
         description: form.description,
         gender: form.gender,
-        roomType: roomPricing.length > 0 ? roomPricing[0].roomType : form.roomType,
+        roomType: roomPricing.some((item) => item.roomType === form.roomType)
+          ? form.roomType
+          : roomPricing.length > 0
+            ? roomPricing[0].roomType
+            : form.roomType,
         propertyType: form.propertyType,
         roomPricing,
         category: form.category,
@@ -550,7 +555,7 @@ export default function EditPgPage() {
        */
 
       const response = await fetch(
-        BACKEND_ENDPOINTS.PGS.BY_ID(id),
+        appendExpectedVersion(BACKEND_ENDPOINTS.PGS.BY_ID(id), loadedVersion),
         {
           method: 'PUT',
 
@@ -608,9 +613,17 @@ export default function EditPgPage() {
 
       setConflictError(false);
 
-      setMessage(
-        'PG updated successfully! Redirecting...'
-      );
+      let successMessage = 'PG updated successfully! Redirecting...';
+      try {
+        const resultData = (await response.json()) as { message?: string };
+        if (resultData?.message) {
+          successMessage = resultData.message;
+        }
+      } catch {
+        // Response may be empty or plain text.
+      }
+
+      setMessage(successMessage);
 
       setTimeout(() => {
         router.push(

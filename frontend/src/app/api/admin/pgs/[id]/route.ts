@@ -22,8 +22,13 @@ export async function GET(_request: NextRequest, context: RouteContext) {
 export async function PUT(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
+    const expectedVersion = request.nextUrl.searchParams.get('expectedVersion');
+    const targetUrl =
+      expectedVersion !== null
+        ? `${BACKEND_ENDPOINTS.ADMIN.BY_ID(id)}?expectedVersion=${encodeURIComponent(expectedVersion)}`
+        : BACKEND_ENDPOINTS.ADMIN.BY_ID(id);
     const body = await request.json();
-    const updated = await backendClient.put<PG>(BACKEND_ENDPOINTS.ADMIN.BY_ID(id), body);
+    const updated = await backendClient.put<PG>(targetUrl, body);
     return NextResponse.json(updated);
   } catch (error: unknown) {
     const err = error as { status?: number; message?: string; errors?: unknown };
@@ -39,11 +44,16 @@ export async function PUT(request: NextRequest, context: RouteContext) {
   }
 }
 
-export async function DELETE(_request: NextRequest, context: RouteContext) {
+export async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
+    const expectedVersion = request.nextUrl.searchParams.get('expectedVersion');
+    const targetUrl =
+      expectedVersion !== null
+        ? `${BACKEND_ENDPOINTS.ADMIN.BY_ID(id)}?expectedVersion=${encodeURIComponent(expectedVersion)}`
+        : BACKEND_ENDPOINTS.ADMIN.BY_ID(id);
     const result = await backendClient.delete<string | { message?: string }>(
-      BACKEND_ENDPOINTS.ADMIN.BY_ID(id)
+      targetUrl
     );
     const message =
       typeof result === 'string'

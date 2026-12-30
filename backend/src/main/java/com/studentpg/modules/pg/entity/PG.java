@@ -3,6 +3,12 @@ package com.studentpg.modules.pg.entity;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import com.studentpg.modules.owner.entity.Owner;
 
 import org.springframework.data.annotation.Id;
@@ -101,6 +107,31 @@ public class PG implements Persistable<String> {
 
     @Transient
     private Double longitude;
+
+    // Runtime-only deserialization tracking (never persisted to MongoDB).
+    @Transient
+    @JsonIgnore
+    private boolean locationProvided;
+
+    @Transient
+    @JsonIgnore
+    private boolean latitudeProvided;
+
+    @Transient
+    @JsonIgnore
+    private boolean longitudeProvided;
+
+    @Transient
+    @JsonIgnore
+    private GeoJsonPoint suppliedLocation;
+
+    @Transient
+    @JsonIgnore
+    private Double suppliedLatitude;
+
+    @Transient
+    @JsonIgnore
+    private Double suppliedLongitude;
 
     @NotBlank
     @Pattern(regexp="^[0-9]{6}$")
@@ -390,15 +421,94 @@ public void setApprovedAt(java.time.Instant approvedAt) {
         return location;
     }
 
+    @JsonDeserialize(using = StrictGeoJsonPointDeserializer.class)
     public void setLocation(GeoJsonPoint location) {
+        this.locationProvided = true;
+        this.suppliedLocation = location;
         this.location = location;
         if (location == null) {
-            this.latitude = null;
-            this.longitude = null;
+            if (!this.latitudeProvided) {
+                this.latitude = null;
+            }
+            if (!this.longitudeProvided) {
+                this.longitude = null;
+            }
             return;
         }
-        this.longitude = location.getX();
-        this.latitude = location.getY();
+        if (!this.longitudeProvided) {
+            this.longitude = location.getX();
+        }
+        if (!this.latitudeProvided) {
+            this.latitude = location.getY();
+        }
+    }
+
+    /**
+     * Strict RFC 7946 GeoJSON Point deserializer so malformed location objects
+     * (such as {x, y} without coordinates) fail with HTTP 400 instead of silently
+     * deserializing to null and clearing a stored GeoJSON location.
+     */
+    public static final class StrictGeoJsonPointDeserializer extends JsonDeserializer<GeoJsonPoint> {
+        @Override
+        public GeoJsonPoint deserialize(JsonParser parser, DeserializationContext ctxt) throws java.io.IOException {
+            JsonNode node = parser.getCodec().readTree(parser);
+            if (node == null || node.isNull()) {
+                return null;
+            }
+            if (!node.isObject()) {
+                throw InvalidFormatException.from(parser,
+                        "GeoJSON location must be an object with type 'Point' and [longitude, latitude] coordinates.",
+                        node.asText(), GeoJsonPoint.class);
+            }
+            var fieldNames = node.fieldNames();
+            while (fieldNames.hasNext()) {
+                String name = fieldNames.next();
+                if (!"type".equals(name) && !"coordinates".equals(name) && !"x".equals(name) && !"y".equals(name)) {
+                    throw InvalidFormatException.from(parser,
+                            "Unexpected field '" + name + "' in GeoJSON location.",
+                            name, GeoJsonPoint.class);
+                }
+            }
+            JsonNode typeNode = node.get("type");
+            if (typeNode == null || !typeNode.isTextual() || !"Point".equals(typeNode.asText())) {
+                throw InvalidFormatException.from(parser,
+                        "GeoJSON location type must be 'Point'.",
+                        typeNode == null ? null : typeNode.asText(), GeoJsonPoint.class);
+            }
+            JsonNode coordsNode = node.get("coordinates");
+            if (coordsNode == null || !coordsNode.isArray() || coordsNode.size() != 2
+                    || !coordsNode.get(0).isNumber() || !coordsNode.get(1).isNumber()) {
+                throw InvalidFormatException.from(parser,
+                        "GeoJSON location coordinates must be [longitude, latitude] numbers.",
+                        coordsNode == null ? null : coordsNode.toString(), GeoJsonPoint.class);
+            }
+            double lng = coordsNode.get(0).doubleValue();
+            double lat = coordsNode.get(1).doubleValue();
+            if (!Double.isFinite(lng) || !Double.isFinite(lat)) {
+                throw InvalidFormatException.from(parser,
+                        "GeoJSON location coordinates must be finite numbers.",
+                        coordsNode.toString(), GeoJsonPoint.class);
+            }
+            JsonNode xNode = node.get("x");
+            JsonNode yNode = node.get("y");
+            if ((xNode != null && !xNode.isNull()) || (yNode != null && !yNode.isNull())) {
+                if (xNode == null || yNode == null || !xNode.isNumber() || !yNode.isNumber()) {
+                    throw InvalidFormatException.from(parser,
+                            "GeoJSON location x and y must both be numbers when provided.",
+                            node.toString(), GeoJsonPoint.class);
+                }
+                double x = xNode.doubleValue();
+                double y = yNode.doubleValue();
+                if (!Double.isFinite(x) || !Double.isFinite(y)
+                        || Double.compare(x == 0.0 ? 0.0 : x, lng == 0.0 ? 0.0 : lng) != 0
+                        || Double.compare(y == 0.0 ? 0.0 : y, lat == 0.0 ? 0.0 : lat) != 0) {
+                    throw InvalidFormatException.from(parser,
+                            "GeoJSON location x/y must match coordinates [longitude, latitude].",
+                            node.toString(), GeoJsonPoint.class);
+                }
+            }
+            return new GeoJsonPoint(lng == 0.0 ? 0.0 : lng, lat == 0.0 ? 0.0 : lat);
+        }
     }
 
     public Double getLatitude() {
@@ -412,10 +522,12 @@ public void setApprovedAt(java.time.Instant approvedAt) {
     }
 
     public void setLatitude(Double latitude) {
+        this.latitudeProvided = true;
+        this.suppliedLatitude = latitude;
         this.latitude = latitude;
-        if (this.latitude != null && this.longitude != null) {
+        if (this.latitude != null && this.longitude != null && !this.locationProvided) {
             this.location = new GeoJsonPoint(this.longitude, this.latitude);
-        } else if (this.latitude == null && this.longitude == null) {
+        } else if (this.latitude == null && this.longitude == null && !this.locationProvided) {
             this.location = null;
         }
     }
@@ -431,12 +543,44 @@ public void setApprovedAt(java.time.Instant approvedAt) {
     }
 
     public void setLongitude(Double longitude) {
+        this.longitudeProvided = true;
+        this.suppliedLongitude = longitude;
         this.longitude = longitude;
-        if (this.latitude != null && this.longitude != null) {
+        if (this.latitude != null && this.longitude != null && !this.locationProvided) {
             this.location = new GeoJsonPoint(this.longitude, this.latitude);
-        } else if (this.latitude == null && this.longitude == null) {
+        } else if (this.latitude == null && this.longitude == null && !this.locationProvided) {
             this.location = null;
         }
+    }
+
+    @JsonIgnore
+    public boolean isLocationProvided() {
+        return locationProvided;
+    }
+
+    @JsonIgnore
+    public boolean isLatitudeProvided() {
+        return latitudeProvided;
+    }
+
+    @JsonIgnore
+    public boolean isLongitudeProvided() {
+        return longitudeProvided;
+    }
+
+    @JsonIgnore
+    public GeoJsonPoint getSuppliedLocation() {
+        return suppliedLocation;
+    }
+
+    @JsonIgnore
+    public Double getSuppliedLatitude() {
+        return suppliedLatitude;
+    }
+
+    @JsonIgnore
+    public Double getSuppliedLongitude() {
+        return suppliedLongitude;
     }
 
     public String getPincode() {

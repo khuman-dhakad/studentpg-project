@@ -52,7 +52,7 @@ async function SearchResults({ searchParams }: { searchParams: Promise<Record<st
   });
 
   if (query) queryParams.set('q', query);
-  if (city && city !== 'Bhopal') queryParams.set('city', city);
+  if (city && (city !== 'Bhopal' || query)) queryParams.set('city', city);
   if (maxRent) queryParams.set('maxRent', maxRent);
   if (minRent) queryParams.set('minRent', minRent);
   if (category) queryParams.set('category', category);
@@ -88,7 +88,7 @@ async function SearchResults({ searchParams }: { searchParams: Promise<Record<st
           <div>
             <h1 className="text-xl font-black tracking-[-0.03em] sm:text-2xl">
               <span className="text-emerald-600 font-extrabold">{totalItems}</span>{' '}
-              <span className="text-slate-900 font-black">PGs in {city}</span>
+              <span className="text-slate-900 font-black">PGs in {city}{query ? ` for "${query}"` : ''}</span>
             </h1>
             <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">Find your perfect stay from verified listings</p>
           </div>

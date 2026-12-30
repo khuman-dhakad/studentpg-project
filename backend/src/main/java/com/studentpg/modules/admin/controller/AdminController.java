@@ -1,6 +1,10 @@
 package com.studentpg.modules.admin.controller;
 
+import com.studentpg.common.util.PGVersionToken;
 import com.studentpg.common.util.PageableUtils;
+import com.studentpg.modules.admin.dto.request.ApprovePGRequest;
+import com.studentpg.modules.admin.dto.request.FeaturedPGRequest;
+import com.studentpg.modules.admin.dto.request.PublishPGRequest;
 import com.studentpg.modules.admin.dto.request.RejectPGRequest;
 import com.studentpg.modules.admin.dto.response.AdminDashboardOverviewResponse;
 import com.studentpg.modules.admin.service.AdminService;
@@ -147,44 +151,40 @@ public ResponseEntity<PG> getPGById(
 @PutMapping("/{id}")
 public ResponseEntity<PG> updatePG(
         @PathVariable String id,
+        @RequestParam(value = "expectedVersion", required = false) String expectedVersion,
         @Valid @RequestBody PG pg
 ) {
     return ResponseEntity.ok(
-            adminService.updatePG(id, pg)
+            adminService.updatePG(id, pg, expectedVersion)
     );
 }
 
 @PatchMapping("/{id}/publish")
 public ResponseEntity<PG> setPublished(
         @PathVariable String id,
-        @RequestBody Map<String, Boolean> body
+        @Valid @RequestBody PublishPGRequest request
 ) {
-    Boolean published = body != null ? body.get("published") : null;
-    if (published == null) {
-        throw new IllegalArgumentException("published boolean field is required.");
-    }
-    return ResponseEntity.ok(adminService.setPublished(id, published));
+    PGVersionToken.Expectation expected = PGVersionToken.parseFromJson(request.getExpectedVersion());
+    return ResponseEntity.ok(adminService.setPublished(id, request.getPublished(), expected));
 }
 
 @PatchMapping("/{id}/featured")
 public ResponseEntity<PG> setFeatured(
         @PathVariable String id,
-        @RequestBody Map<String, Boolean> body
+        @Valid @RequestBody FeaturedPGRequest request
 ) {
-    Boolean featured = body != null ? body.get("featured") : null;
-    if (featured == null) {
-        throw new IllegalArgumentException("featured boolean field is required.");
-    }
-    return ResponseEntity.ok(adminService.setFeatured(id, featured));
+    PGVersionToken.Expectation expected = PGVersionToken.parseFromJson(request.getExpectedVersion());
+    return ResponseEntity.ok(adminService.setFeatured(id, request.getFeatured(), expected));
 }
 
 @DeleteMapping("/{id}")
 public ResponseEntity<Map<String, String>> deletePG(
-        @PathVariable String id
+        @PathVariable String id,
+        @RequestParam(value = "expectedVersion", required = false) String expectedVersion
 ) {
 
     return ResponseEntity.ok(
-            Map.of("message", adminService.deletePG(id))
+            Map.of("message", adminService.deletePG(id, expectedVersion))
     );
 }
 
@@ -230,12 +230,17 @@ public ResponseEntity<Page<PG>> getPendingPGs(
     public ResponseEntity<Map<String, String>> approvePG(
 
             @PathVariable
-            String id
+            String id,
+
+            @RequestBody(required = false)
+            ApprovePGRequest request
 
     ) {
+        PGVersionToken.Expectation expected =
+                PGVersionToken.parseFromJson(request != null ? request.getExpectedVersion() : null);
 
         return ResponseEntity.ok(
-                Map.of("message", adminService.approvePG(id))
+                Map.of("message", adminService.approvePG(id, expected))
         );
     }
 
@@ -250,7 +255,8 @@ public ResponseEntity<Page<PG>> getPendingPGs(
      * Body:
      *
      * {
-     *     "reason": "Required documents are missing"
+     *     "reason": "Required documents are missing",
+     *     "expectedVersion": 0
      * }
      */
 
@@ -265,9 +271,11 @@ public ResponseEntity<Page<PG>> getPendingPGs(
             RejectPGRequest request
 
     ) {
+        PGVersionToken.Expectation expected =
+                PGVersionToken.parseFromJson(request.getExpectedVersion());
 
         return ResponseEntity.ok(
-                Map.of("message", adminService.rejectPG(id, request.getReason()))
+                Map.of("message", adminService.rejectPG(id, request.getReason(), expected))
         );
     }
 

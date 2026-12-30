@@ -3,7 +3,9 @@ package com.studentpg.modules.admin.service;
 import com.studentpg.common.exception.ConflictException;
 import com.studentpg.common.exception.ResourceNotFoundException;
 import com.studentpg.common.util.AadhaarUtils;
+import com.studentpg.common.util.PGVersionToken;
 import com.studentpg.common.util.VerificationDocumentRef;
+import com.studentpg.modules.pg.service.FeaturedPgLockService;
 import com.studentpg.modules.admin.dto.response.AdminDashboardOverviewResponse;
 import com.studentpg.modules.admin.dto.response.AdminDashboardOverviewResponse.*;
 import com.studentpg.modules.pg.entity.ApprovalStatus;
@@ -45,6 +47,7 @@ public class AdminService {
     private final com.studentpg.infrastructure.cloudinary.CloudinaryService cloudinaryService;
     private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
     private final UnassignedImageUploadRepository unassignedImageUploadRepository;
+    private final FeaturedPgLockService featuredPgLockService;
 
 
     /*
@@ -59,13 +62,25 @@ public class AdminService {
             OwnerRepository ownerRepository,
             com.studentpg.infrastructure.cloudinary.CloudinaryService cloudinaryService,
             org.springframework.data.mongodb.core.MongoTemplate mongoTemplate,
-            UnassignedImageUploadRepository unassignedImageUploadRepository
+            UnassignedImageUploadRepository unassignedImageUploadRepository,
+            FeaturedPgLockService featuredPgLockService
     ) {
         this.pgRepository = pgRepository;
         this.ownerRepository = ownerRepository;
         this.cloudinaryService = cloudinaryService;
         this.mongoTemplate = mongoTemplate;
         this.unassignedImageUploadRepository = unassignedImageUploadRepository;
+        this.featuredPgLockService = featuredPgLockService;
+    }
+
+    public AdminService(
+            PGRepository pgRepository,
+            OwnerRepository ownerRepository,
+            com.studentpg.infrastructure.cloudinary.CloudinaryService cloudinaryService,
+            org.springframework.data.mongodb.core.MongoTemplate mongoTemplate,
+            UnassignedImageUploadRepository unassignedImageUploadRepository
+    ) {
+        this(pgRepository, ownerRepository, cloudinaryService, mongoTemplate, unassignedImageUploadRepository, null);
     }
 
     public AdminService(
@@ -74,14 +89,14 @@ public class AdminService {
             com.studentpg.infrastructure.cloudinary.CloudinaryService cloudinaryService,
             org.springframework.data.mongodb.core.MongoTemplate mongoTemplate
     ) {
-        this(pgRepository, ownerRepository, cloudinaryService, mongoTemplate, null);
+        this(pgRepository, ownerRepository, cloudinaryService, mongoTemplate, null, null);
     }
 
     public AdminService(
             PGRepository pgRepository,
             OwnerRepository ownerRepository
     ) {
-        this(pgRepository, ownerRepository, null, null, null);
+        this(pgRepository, ownerRepository, null, null, null, null);
     }
 
         public List<OwnerVerificationAdminResponse> getOwnerVerifications(String status) {
@@ -385,28 +400,67 @@ public class AdminService {
             allEntries = true
     )
     public String approvePG(String id) {
+        return approvePG(id, (PGVersionToken.Expectation) null);
+    }
+
+    @CacheEvict(
+            value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+            allEntries = true
+    )
+    public String approvePG(String id, PGVersionToken.Expectation expectedVersion) {
         if (id == null || id.trim().isEmpty()) {
             throw new IllegalArgumentException("PG ID is required.");
         }
-
-        PG pg = pgRepository
-                .findById(id.trim())
-                .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
-
-        if (pg.getApprovalStatus() != ApprovalStatus.PENDING) {
-            throw new IllegalStateException("Only pending PG listings can be approved.");
+        if (expectedVersion == null) {
+            throw new ConflictException(PGVersionToken.MISSING_VERSION_MESSAGE);
+        }
+        if (featuredPgLockService == null) {
+            throw new IllegalStateException("Featured listing transaction infrastructure is unavailable.");
         }
 
+        String trimmedId = id.trim();
         String adminEmail = getCurrentAdminEmail();
-        pg.setApprovalStatus(ApprovalStatus.APPROVED);
-        pg.setPublished(true);
-        pg.setApprovedBy(adminEmail);
-        pg.setApprovedAt(Instant.now());
-        pg.setRejectionReason(null);
-        pg.setRejectedAt(null);
-        pg.setRejectedBy(null);
+        featuredPgLockService.executeInFeaturedTransaction(mt -> {
+            PG pg = mt.findById(trimmedId, PG.class);
+            if (pg == null) {
+                throw new ResourceNotFoundException("PG not found.");
+            }
+            PGVersionToken.assertMatches(pg, expectedVersion);
+            if (pg.getApprovalStatus() != ApprovalStatus.PENDING) {
+                throw new IllegalStateException("Only pending PG listings can be approved.");
+            }
 
-        pgRepository.save(pg);
+            org.springframework.data.mongodb.core.query.Update update =
+                    new org.springframework.data.mongodb.core.query.Update()
+                            .set("approvalStatus", ApprovalStatus.APPROVED)
+                            .set("published", true)
+                            .set("approvedBy", adminEmail)
+                            .set("approvedAt", Instant.now())
+                            .set("rejectionReason", null)
+                            .set("rejectedAt", null)
+                            .set("rejectedBy", null)
+                            // Reapproval must never automatically restore featured status.
+                            .set("isFeatured", false)
+                            .set("featuredUntil", null);
+            expectedVersion.applyNextVersion(update);
+
+            PG updated = mt.findAndModify(
+                    org.springframework.data.mongodb.core.query.Query.query(
+                            new org.springframework.data.mongodb.core.query.Criteria().andOperator(
+                                    org.springframework.data.mongodb.core.query.Criteria.where("_id").is(trimmedId),
+                                    expectedVersion.toMongoCriteria(),
+                                    org.springframework.data.mongodb.core.query.Criteria.where("approvalStatus").is(ApprovalStatus.PENDING)
+                            )
+                    ),
+                    update,
+                    org.springframework.data.mongodb.core.FindAndModifyOptions.options().returnNew(true),
+                    PG.class
+            );
+            if (updated == null) {
+                throw new ConflictException(PGVersionToken.STALE_VERSION_MESSAGE);
+            }
+            return updated;
+        });
         return "PG approved successfully";
     }
 
@@ -421,31 +475,71 @@ public class AdminService {
             allEntries = true
     )
     public String rejectPG(String id, String reason) {
+        return rejectPG(id, reason, null);
+    }
+
+    @CacheEvict(
+            value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+            allEntries = true
+    )
+    public String rejectPG(String id, String reason, PGVersionToken.Expectation expectedVersion) {
         if (id == null || id.trim().isEmpty()) {
             throw new IllegalArgumentException("PG ID is required.");
         }
         if (reason == null || reason.trim().isEmpty()) {
             throw new IllegalArgumentException("Rejection reason is required.");
         }
-
-        PG pg = pgRepository
-                .findById(id.trim())
-                .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
-
-        if (pg.getApprovalStatus() != ApprovalStatus.PENDING) {
-            throw new IllegalStateException("Only pending PG listings can be rejected.");
+        if (expectedVersion == null) {
+            throw new ConflictException(PGVersionToken.MISSING_VERSION_MESSAGE);
+        }
+        if (featuredPgLockService == null) {
+            throw new IllegalStateException("Featured listing transaction infrastructure is unavailable.");
         }
 
+        String trimmedId = id.trim();
+        String trimmedReason = reason.trim();
         String adminEmail = getCurrentAdminEmail();
-        pg.setApprovalStatus(ApprovalStatus.REJECTED);
-        pg.setPublished(false);
-        pg.setRejectionReason(reason.trim());
-        pg.setRejectedAt(Instant.now());
-        pg.setRejectedBy(adminEmail);
-        pg.setApprovedBy(null);
-        pg.setApprovedAt(null);
+        featuredPgLockService.executeInFeaturedTransaction(mt -> {
+            PG pg = mt.findById(trimmedId, PG.class);
+            if (pg == null) {
+                throw new ResourceNotFoundException("PG not found.");
+            }
+            PGVersionToken.assertMatches(pg, expectedVersion);
+            if (pg.getApprovalStatus() != ApprovalStatus.PENDING) {
+                throw new IllegalStateException("Only pending PG listings can be rejected.");
+            }
 
-        pgRepository.save(pg);
+            org.springframework.data.mongodb.core.query.Update update =
+                    new org.springframework.data.mongodb.core.query.Update()
+                            .set("approvalStatus", ApprovalStatus.REJECTED)
+                            .set("published", false)
+                            // Rejection atomically clears featured status and releases capacity.
+                            .set("isFeatured", false)
+                            .set("featuredUntil", null)
+                            .set("rejectionReason", trimmedReason)
+                            .set("rejectedAt", Instant.now())
+                            .set("rejectedBy", adminEmail)
+                            .set("approvedBy", null)
+                            .set("approvedAt", null);
+            expectedVersion.applyNextVersion(update);
+
+            PG updated = mt.findAndModify(
+                    org.springframework.data.mongodb.core.query.Query.query(
+                            new org.springframework.data.mongodb.core.query.Criteria().andOperator(
+                                    org.springframework.data.mongodb.core.query.Criteria.where("_id").is(trimmedId),
+                                    expectedVersion.toMongoCriteria(),
+                                    org.springframework.data.mongodb.core.query.Criteria.where("approvalStatus").is(ApprovalStatus.PENDING)
+                            )
+                    ),
+                    update,
+                    org.springframework.data.mongodb.core.FindAndModifyOptions.options().returnNew(true),
+                    PG.class
+            );
+            if (updated == null) {
+                throw new ConflictException(PGVersionToken.STALE_VERSION_MESSAGE);
+            }
+            return updated;
+        });
         return "PG rejected successfully";
     }
 
@@ -611,6 +705,7 @@ public class AdminService {
 
             pendingListings.add(new PendingPGItem(
                     p.getId(),
+                    p.getVersion(),
                     p.getPgName() != null ? p.getPgName() : "Unnamed Listing",
                     ownerName,
                     locality,
@@ -695,9 +790,6 @@ public PG createPG(PG pg) {
     if (pg.getPropertyType() == null) {
         pg.setPropertyType(PropertyType.PG);
     }
-    if (pg.isFeatured() && pgRepository.countByIsFeaturedTrue() >= MAX_FEATURED_PGS) {
-        throw new ConflictException("Maximum " + MAX_FEATURED_PGS + " featured PGs allowed. Please unfeature one first.");
-    }
     if (pg.getApprovalStatus() == null) {
         pg.setApprovalStatus(ApprovalStatus.PENDING);
     }
@@ -705,10 +797,28 @@ public PG createPG(PG pg) {
         pg.setSubmittedAt(Instant.now());
     }
     validateAdminPgImages(pg.getImages(), List.of());
+    pg.setLocation(com.studentpg.modules.pg.service.PGService.resolveValidatedLocation(pg, null));
     pg.setContactPhone(null);
     pg.setConfirmContactPhone(null);
     pg.setAadhaarNumber(null);
-    PG saved = pgRepository.save(pg);
+
+    PG saved;
+    if (pg.isFeatured()) {
+        if (featuredPgLockService == null) {
+            throw new IllegalStateException("Featured listing transaction infrastructure is unavailable.");
+        }
+        saved = featuredPgLockService.executeInFeaturedTransaction(mt -> {
+            featuredPgLockService.assertEligibleToBeFeatured(mt, pg);
+            if (featuredPgLockService.countFeatured(mt) >= MAX_FEATURED_PGS) {
+                throw new ConflictException(
+                        "Maximum " + MAX_FEATURED_PGS + " featured PGs allowed. Please unfeature one first.");
+            }
+            return mt.insert(pg);
+        });
+    } else {
+        pg.setFeaturedUntil(null);
+        saved = pgRepository.save(pg);
+    }
     return enrichPGForAdmin(saved);
 }
 
@@ -717,69 +827,85 @@ public PG createPG(PG pg) {
         allEntries = true
 )
 public PG updatePG(String id, PG updatedPG) {
+    return updatePG(id, updatedPG, null);
+}
+
+@CacheEvict(
+        value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+        allEntries = true
+)
+public PG updatePG(String id, PG updatedPG, String expectedVersionParam) {
     if (id == null || id.trim().isBlank()) {
         throw new IllegalArgumentException("PG ID is required.");
     }
     if (updatedPG == null) {
         throw new IllegalArgumentException("PG data is required.");
     }
-    PG existing = pgRepository
-            .findById(id.trim())
-            .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
+    PGVersionToken.Expectation expected =
+            PGVersionToken.resolveForUpdate(expectedVersionParam, updatedPG.getVersion());
+    if (featuredPgLockService == null) {
+        throw new IllegalStateException("Featured listing transaction infrastructure is unavailable.");
+    }
 
-    if (!Objects.equals(updatedPG.getVersion(), existing.getVersion())) {
-        if (updatedPG.getVersion() == null) {
-            throw new ConflictException(
-                    "Listing version is required. Please refresh the listing and try again.");
+    String trimmedId = id.trim();
+    PG saved = featuredPgLockService.executeInFeaturedTransaction(mt -> {
+        PG existing = mt.findById(trimmedId, PG.class);
+        if (existing == null) {
+            throw new ResourceNotFoundException("PG not found.");
         }
-        throw new ConflictException(
-                "This listing was updated by another request. Please refresh and try again.");
-    }
+        PGVersionToken.assertMatches(existing, expected);
 
-    if (updatedPG.isFeatured() && !existing.isFeatured()
-            && pgRepository.countByIsFeaturedTrue() >= MAX_FEATURED_PGS) {
-        throw new ConflictException("Maximum " + MAX_FEATURED_PGS + " featured PGs allowed. Please unfeature one first.");
-    }
+        if (updatedPG.isFeatured() && !existing.isFeatured()) {
+            featuredPgLockService.assertEligibleToBeFeatured(mt, existing);
+            if (featuredPgLockService.countFeatured(mt) >= MAX_FEATURED_PGS) {
+                throw new ConflictException(
+                        "Maximum " + MAX_FEATURED_PGS + " featured PGs allowed. Please unfeature one first.");
+            }
+        }
 
-    if (updatedPG.getImages() != null && !updatedPG.getImages().isEmpty()) {
-        validateAdminPgImages(updatedPG.getImages(), existing.getImages());
-    }
+        if (updatedPG.getImages() != null && !updatedPG.getImages().isEmpty()) {
+            validateAdminPgImages(updatedPG.getImages(), existing.getImages());
+        }
 
-    existing.setPgName(updatedPG.getPgName());
-    existing.setDescription(updatedPG.getDescription());
-    existing.setAddress(updatedPG.getAddress());
-    existing.setLandmark(updatedPG.getLandmark());
-    existing.setCity(updatedPG.getCity());
-    existing.setState(updatedPG.getState());
-    existing.setPincode(updatedPG.getPincode());
-    existing.setCategory(updatedPG.getCategory());
-    existing.setGender(updatedPG.getGender());
-    existing.setRoomType(updatedPG.getRoomType());
-    existing.setPropertyType(updatedPG.getPropertyType() != null ? updatedPG.getPropertyType() : PropertyType.PG);
-    if (updatedPG.getRoomPricing() != null && !updatedPG.getRoomPricing().isEmpty()) {
-        existing.setRoomPricing(updatedPG.getRoomPricing());
-    }
-    if (updatedPG.getRent() != null) {
-        existing.setRent(updatedPG.getRent());
-    }
-    if (updatedPG.getSecurityDeposit() != null) {
-        existing.setSecurityDeposit(updatedPG.getSecurityDeposit());
-    }
-    if (updatedPG.getNoticePeriod() != null) {
-        existing.setNoticePeriod(updatedPG.getNoticePeriod());
-    }
-    existing.setFoodAvailable(updatedPG.isFoodAvailable());
-    existing.setWifiAvailable(updatedPG.isWifiAvailable());
-    existing.setParkingAvailable(updatedPG.isParkingAvailable());
-    existing.setLaundryAvailable(updatedPG.isLaundryAvailable());
-    existing.setAcAvailable(updatedPG.isAcAvailable());
-    existing.setPowerBackup(updatedPG.isPowerBackup());
-    existing.setFeatured(updatedPG.isFeatured());
-    existing.setFeaturedUntil(updatedPG.getFeaturedUntil());
-    if (updatedPG.getImages() != null && !updatedPG.getImages().isEmpty()) {
-        existing.setImages(updatedPG.getImages());
-    }
-    PG saved = pgRepository.save(existing);
+        existing.setPgName(updatedPG.getPgName());
+        existing.setDescription(updatedPG.getDescription());
+        existing.setAddress(updatedPG.getAddress());
+        existing.setLandmark(updatedPG.getLandmark());
+        existing.setCity(updatedPG.getCity());
+        existing.setState(updatedPG.getState());
+        existing.setPincode(updatedPG.getPincode());
+        // Preserve existing GeoJSON location when update omits location fields; validate explicit changes/removals.
+        existing.setLocation(
+                com.studentpg.modules.pg.service.PGService.resolveValidatedLocation(updatedPG, existing.getLocation()));
+        existing.setCategory(updatedPG.getCategory());
+        existing.setGender(updatedPG.getGender());
+        existing.setRoomType(updatedPG.getRoomType());
+        existing.setPropertyType(updatedPG.getPropertyType() != null ? updatedPG.getPropertyType() : PropertyType.PG);
+        if (updatedPG.getRoomPricing() != null && !updatedPG.getRoomPricing().isEmpty()) {
+            existing.setRoomPricing(updatedPG.getRoomPricing());
+        }
+        if (updatedPG.getRent() != null) {
+            existing.setRent(updatedPG.getRent());
+        }
+        if (updatedPG.getSecurityDeposit() != null) {
+            existing.setSecurityDeposit(updatedPG.getSecurityDeposit());
+        }
+        if (updatedPG.getNoticePeriod() != null) {
+            existing.setNoticePeriod(updatedPG.getNoticePeriod());
+        }
+        existing.setFoodAvailable(updatedPG.isFoodAvailable());
+        existing.setWifiAvailable(updatedPG.isWifiAvailable());
+        existing.setParkingAvailable(updatedPG.isParkingAvailable());
+        existing.setLaundryAvailable(updatedPG.isLaundryAvailable());
+        existing.setAcAvailable(updatedPG.isAcAvailable());
+        existing.setPowerBackup(updatedPG.isPowerBackup());
+        existing.setFeatured(updatedPG.isFeatured());
+        existing.setFeaturedUntil(updatedPG.isFeatured() ? updatedPG.getFeaturedUntil() : null);
+        if (updatedPG.getImages() != null && !updatedPG.getImages().isEmpty()) {
+            existing.setImages(updatedPG.getImages());
+        }
+        return mt.save(existing);
+    });
     return enrichPGForAdmin(saved);
 }
 
@@ -837,17 +963,60 @@ private void validateAdminPgImages(List<PGImage> submittedImages, List<PGImage> 
         allEntries = true
 )
 public PG setPublished(String id, boolean published) {
+    return setPublished(id, published, null);
+}
+
+@CacheEvict(
+        value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+        allEntries = true
+)
+public PG setPublished(String id, boolean published, PGVersionToken.Expectation expectedVersion) {
     if (id == null || id.trim().isBlank()) {
         throw new IllegalArgumentException("PG ID is required.");
     }
-    PG pg = pgRepository
-            .findById(id.trim())
-            .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
-    if (published && pg.getApprovalStatus() != ApprovalStatus.APPROVED) {
-        throw new IllegalStateException("Only approved PG listings can be published.");
+    if (expectedVersion == null) {
+        throw new ConflictException(PGVersionToken.MISSING_VERSION_MESSAGE);
     }
-    pg.setPublished(published);
-    PG saved = pgRepository.save(pg);
+    if (featuredPgLockService == null) {
+        throw new IllegalStateException("Featured listing transaction infrastructure is unavailable.");
+    }
+
+    String trimmedId = id.trim();
+    PG saved = featuredPgLockService.executeInFeaturedTransaction(mt -> {
+        PG pg = mt.findById(trimmedId, PG.class);
+        if (pg == null) {
+            throw new ResourceNotFoundException("PG not found.");
+        }
+        PGVersionToken.assertMatches(pg, expectedVersion);
+        if (published && pg.getApprovalStatus() != ApprovalStatus.APPROVED) {
+            throw new IllegalStateException("Only approved PG listings can be published.");
+        }
+
+        org.springframework.data.mongodb.core.query.Update update =
+                new org.springframework.data.mongodb.core.query.Update()
+                        .set("published", published);
+        if (!published) {
+            // Unpublishing atomically clears featured status and releases capacity.
+            update.set("isFeatured", false).set("featuredUntil", null);
+        }
+        expectedVersion.applyNextVersion(update);
+
+        PG updated = mt.findAndModify(
+                org.springframework.data.mongodb.core.query.Query.query(
+                        new org.springframework.data.mongodb.core.query.Criteria().andOperator(
+                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(trimmedId),
+                                expectedVersion.toMongoCriteria()
+                        )
+                ),
+                update,
+                org.springframework.data.mongodb.core.FindAndModifyOptions.options().returnNew(true),
+                PG.class
+        );
+        if (updated == null) {
+            throw new ConflictException(PGVersionToken.STALE_VERSION_MESSAGE);
+        }
+        return updated;
+    });
     return enrichPGForAdmin(saved);
 }
 
@@ -856,25 +1025,70 @@ public PG setPublished(String id, boolean published) {
         allEntries = true
 )
 public PG setFeatured(String id, boolean featured) {
+    return setFeatured(id, featured, null);
+}
+
+@CacheEvict(
+        value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+        allEntries = true
+)
+public PG setFeatured(String id, boolean featured, PGVersionToken.Expectation expectedVersion) {
     if (id == null || id.trim().isBlank()) {
         throw new IllegalArgumentException("PG ID is required.");
     }
-    PG pg = pgRepository
-            .findById(id.trim())
-            .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
-    if (featured && !pg.isFeatured()) {
-        long currentFeatured = pgRepository.countByIsFeaturedTrue();
-        if (currentFeatured >= MAX_FEATURED_PGS) {
-            throw new ConflictException(
-                    "Maximum " + MAX_FEATURED_PGS + " featured PGs allowed. Please unfeature one before adding another."
-            );
+    if (expectedVersion == null) {
+        throw new ConflictException(PGVersionToken.MISSING_VERSION_MESSAGE);
+    }
+    if (featuredPgLockService == null) {
+        throw new IllegalStateException("Featured listing transaction infrastructure is unavailable.");
+    }
+
+    String trimmedId = id.trim();
+    PG saved = featuredPgLockService.executeInFeaturedTransaction(mt -> {
+        PG pg = mt.findById(trimmedId, PG.class);
+        if (pg == null) {
+            throw new ResourceNotFoundException("PG not found.");
         }
-    }
-    pg.setFeatured(featured);
-    if (!featured) {
-        pg.setFeaturedUntil(null);
-    }
-    PG saved = pgRepository.save(pg);
+        PGVersionToken.assertMatches(pg, expectedVersion);
+
+        if (featured) {
+            featuredPgLockService.assertEligibleToBeFeatured(mt, pg);
+            if (pg.isFeatured()) {
+                // Idempotent re-feature must not consume additional capacity.
+                return pg;
+            }
+            long currentFeatured = featuredPgLockService.countFeatured(mt);
+            if (currentFeatured >= MAX_FEATURED_PGS) {
+                throw new ConflictException(
+                        "Maximum " + MAX_FEATURED_PGS + " featured PGs allowed. Please unfeature one before adding another."
+                );
+            }
+        }
+
+        org.springframework.data.mongodb.core.query.Update update =
+                new org.springframework.data.mongodb.core.query.Update()
+                        .set("isFeatured", featured);
+        if (!featured) {
+            update.set("featuredUntil", null);
+        }
+        expectedVersion.applyNextVersion(update);
+
+        PG updated = mt.findAndModify(
+                org.springframework.data.mongodb.core.query.Query.query(
+                        new org.springframework.data.mongodb.core.query.Criteria().andOperator(
+                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(trimmedId),
+                                expectedVersion.toMongoCriteria()
+                        )
+                ),
+                update,
+                org.springframework.data.mongodb.core.FindAndModifyOptions.options().returnNew(true),
+                PG.class
+        );
+        if (updated == null) {
+            throw new ConflictException(PGVersionToken.STALE_VERSION_MESSAGE);
+        }
+        return updated;
+    });
     return enrichPGForAdmin(saved);
 }
 
@@ -883,17 +1097,48 @@ public PG setFeatured(String id, boolean featured) {
         allEntries = true
 )
 public String deletePG(String id) {
+    return deletePG(id, null);
+}
+
+@CacheEvict(
+        value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+        allEntries = true
+)
+public String deletePG(String id, String expectedVersionRaw) {
     if (id == null || id.trim().isBlank()) {
         throw new IllegalArgumentException("PG ID is required.");
     }
-    PG pg = pgRepository
-            .findById(id.trim())
-            .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
+    PGVersionToken.Expectation expected = PGVersionToken.parseRequired(expectedVersionRaw);
+    if (featuredPgLockService == null) {
+        throw new IllegalStateException("Featured listing transaction infrastructure is unavailable.");
+    }
 
-    pgRepository.delete(pg);
+    String trimmedId = id.trim();
+    PG removed = featuredPgLockService.executeInFeaturedTransaction(mt -> {
+        PG pg = mt.findById(trimmedId, PG.class);
+        if (pg == null) {
+            throw new ResourceNotFoundException("PG not found.");
+        }
+        PGVersionToken.assertMatches(pg, expected);
 
-    if (cloudinaryService != null && unassignedImageUploadRepository != null && pg.getImages() != null) {
-        for (PGImage img : pg.getImages()) {
+        PG deleted = mt.findAndRemove(
+                org.springframework.data.mongodb.core.query.Query.query(
+                        new org.springframework.data.mongodb.core.query.Criteria().andOperator(
+                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(trimmedId),
+                                expected.toMongoCriteria()
+                        )
+                ),
+                PG.class
+        );
+        if (deleted == null) {
+            throw new ConflictException(PGVersionToken.STALE_VERSION_MESSAGE);
+        }
+        return deleted;
+    });
+
+    // External Cloudinary cleanup runs strictly AFTER transaction commit succeeds.
+    if (cloudinaryService != null && unassignedImageUploadRepository != null && removed.getImages() != null) {
+        for (PGImage img : removed.getImages()) {
             if (img != null && img.getPublicId() != null && !img.getPublicId().isBlank()
                     && com.studentpg.modules.pg.service.PGService.isSafePgAssetPublicId(img.getPublicId())) {
                 try {
@@ -909,7 +1154,7 @@ public String deletePG(String id) {
             }
         }
     } else if (cloudinaryService != null && unassignedImageUploadRepository == null
-            && pg.getImages() != null && !pg.getImages().isEmpty()) {
+            && removed.getImages() != null && !removed.getImages().isEmpty()) {
         logger.warn("Skipping Cloudinary image cleanup for deleted PG {} because upload ownership repository is unavailable.",
                 id);
     }

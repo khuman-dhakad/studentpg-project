@@ -56,6 +56,9 @@ class PGServiceTest {
     @Mock
     private MongoTemplate mongoTemplate;
 
+    @Mock
+    private FeaturedPgLockService featuredPgLockService;
+
     @InjectMocks
     private PGService pgService;
 
@@ -279,7 +282,7 @@ class PGServiceTest {
         pg.setImages(List.of(image("studentpg/1")));
         when(pgRepository.findById("pg-1")).thenReturn(Optional.of(pg));
 
-        assertThatThrownBy(() -> pgService.deleteImage("pg-1", "studentpg/nonexistent"))
+        assertThatThrownBy(() -> pgService.deleteImage("pg-1", "studentpg/nonexistent", "legacy"))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Image not found.");
     }

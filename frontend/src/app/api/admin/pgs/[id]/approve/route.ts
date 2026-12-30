@@ -13,7 +13,7 @@ interface BackendError {
 }
 
 async function handleApprove(
-  _request: NextRequest,
+  request: NextRequest,
   context: {
     params: Promise<{ id: string }>;
   }
@@ -33,9 +33,23 @@ async function handleApprove(
       );
     }
 
+    const forwardBody: Record<string, unknown> = {};
+    const rawBody = await request.text().catch(() => '');
+    if (rawBody.trim()) {
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(rawBody) as Record<string, unknown>;
+      } catch {
+        return NextResponse.json({ message: 'Invalid JSON request body.' }, { status: 400 });
+      }
+      if (parsed && typeof parsed === 'object' && 'expectedVersion' in parsed) {
+        forwardBody.expectedVersion = parsed.expectedVersion;
+      }
+    }
+
     const response = await backendClient.put<AdminActionResponse | string>(
       BACKEND_ENDPOINTS.ADMIN.APPROVE_PG(id),
-      {}
+      forwardBody
     );
 
     const message =

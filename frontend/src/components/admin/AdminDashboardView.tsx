@@ -26,6 +26,7 @@ import {
 import { PGListingsTrendChart } from './PGListingsTrendChart';
 import { PGStatusDonutChart } from './PGStatusDonutChart';
 import { PendingPGItem } from '@/types/admin.types';
+import { toJsonExpectedVersion } from '@/lib/pgVersion';
 
 interface AdminDashboardViewProps {
   onViewAllApprovals?: () => void;
@@ -38,7 +39,7 @@ export function AdminDashboardView({
   onViewAllLocalities,
   onViewAllActivity,
 }: AdminDashboardViewProps) {
-  const { data: overview, isLoading } =
+  const { data: overview, isLoading, refetch: refetchOverview } =
     useGetDashboardOverviewQuery();
 
   const [approvePg, { isLoading: isApproving }] = useApprovePgMutation();
@@ -51,19 +52,29 @@ export function AdminDashboardView({
   const [timeRangeOpen, setTimeRangeOpen] = useState(false);
 
   // Handle Approve action
-  const handleApprove = async (id: string, pgName: string) => {
+  const handleApprove = async (item: PendingPGItem) => {
     try {
-      setApprovingId(id);
+      setApprovingId(item.id);
       setActionSuccessMsg(null);
       setActionErrorMsg(null);
 
-      const res = await approvePg(id).unwrap();
+      const res = await approvePg({
+        id: item.id,
+        expectedVersion: toJsonExpectedVersion(item.version),
+      }).unwrap();
       setActionSuccessMsg(
-        res?.message || `"${pgName}" has been approved successfully.`
+        res?.message || `"${item.pgName}" has been approved successfully.`
       );
       setTimeout(() => setActionSuccessMsg(null), 4000);
     } catch (err: unknown) {
       console.error('Approve failed:', err);
+      const status =
+        typeof err === 'object' && err && 'status' in err
+          ? (err as { status?: number }).status
+          : undefined;
+      if (status === 409) {
+        void refetchOverview();
+      }
       const message =
         typeof err === 'object' && err && 'data' in err
           ? (err as { data?: { message?: string } }).data?.message || 'Approval failed'
@@ -483,7 +494,7 @@ export function AdminDashboardView({
 
                         <button
                           type="button"
-                          onClick={() => handleApprove(item.id, item.pgName)}
+                          onClick={() => handleApprove(item)}
                           disabled={isApproving}
                           className="flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors shadow-xs active:scale-98 disabled:opacity-50 cursor-pointer"
                         >

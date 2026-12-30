@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BedDouble,
@@ -27,6 +27,7 @@ import { StudentPGLogo } from '@/components/common/StudentPGLogo';
 
 type FilterState = {
   city: string;
+  q: string;
   roomType: string;
   minRent: string;
   maxRent: string;
@@ -42,6 +43,7 @@ type FilterState = {
 
 const initialFilters: FilterState = {
   city: 'Bhopal',
+  q: '',
   roomType: '',
   minRent: '',
   maxRent: '',
@@ -86,6 +88,7 @@ const amenities = [
 function readFilters(params: URLSearchParams): FilterState {
   return {
     city: params.get('city') || 'Bhopal',
+    q: params.get('q') || '',
     roomType: params.get('roomType') || '',
     minRent: params.get('minRent') || '',
     maxRent: params.get('maxRent') || '',
@@ -102,7 +105,12 @@ function readFilters(params: URLSearchParams): FilterState {
 
 function toQuery(filters: FilterState) {
   const query = new URLSearchParams();
-  if (filters.city && filters.city !== 'Bhopal') query.set('city', filters.city);
+  const city = filters.city?.trim() || 'Bhopal';
+  const locality = filters.q.trim();
+  if (city !== 'Bhopal' || locality) {
+    query.set('city', city);
+  }
+  if (locality) query.set('q', locality);
   if (filters.roomType) query.set('roomType', filters.roomType);
   if (filters.minRent) query.set('minRent', filters.minRent);
   if (filters.maxRent) query.set('maxRent', filters.maxRent);
@@ -118,17 +126,40 @@ export default function FilterPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [filters, setFilters] = useState<FilterState>(() => readFilters(searchParams));
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => searchParams.get('q') || '');
   const [resultCount, setResultCount] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const requestIdRef = useRef(0);
+
+  const searchParamsKey = searchParams.toString();
+  const isInitialParamsRef = useRef(true);
 
   useEffect(() => {
-    setFilters(readFilters(searchParams));
-  }, [searchParams]);
+    if (isInitialParamsRef.current) {
+      isInitialParamsRef.current = false;
+      return;
+    }
+    const next = readFilters(new URLSearchParams(searchParamsKey));
+    setFilters(next);
+    setSearch(next.q);
+  }, [searchParamsKey]);
+
+  // Debounce custom locality typing into filters.q while keeping Bhopal as the city.
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed === filters.q.trim()) return;
+    const timer = window.setTimeout(() => {
+      setFilters((current) =>
+        current.q === trimmed ? current : { ...current, q: trimmed }
+      );
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search, filters.q]);
 
   useEffect(() => {
     const controller = new AbortController();
+    const requestId = ++requestIdRef.current;
     const query = toQuery(filters);
     query.set('size', '1');
 
@@ -139,12 +170,20 @@ export default function FilterPage() {
         if (!response.ok) throw new Error('Unable to load matching PGs.');
         return response.json() as Promise<{ totalElements?: number; content?: unknown[] }>;
       })
-      .then((data) => setResultCount(data.totalElements ?? data.content?.length ?? 0))
+      .then((data) => {
+        if (requestId !== requestIdRef.current) return;
+        setResultCount(data.totalElements ?? data.content?.length ?? 0);
+      })
       .catch((reason: unknown) => {
         if (reason instanceof DOMException && reason.name === 'AbortError') return;
+        if (requestId !== requestIdRef.current) return;
         setError('We could not update the result count. You can still apply these filters.');
       })
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        if (requestId === requestIdRef.current) {
+          setIsLoading(false);
+        }
+      });
 
     return () => controller.abort();
   }, [filters]);
@@ -164,12 +203,17 @@ export default function FilterPage() {
   };
 
   const applyFilters = () => {
-    const query = toQuery(filters);
+    const trimmedSearch = search.trim();
+    const effectiveFilters =
+      trimmedSearch !== filters.q.trim()
+        ? { ...filters, q: trimmedSearch }
+        : filters;
+    const query = toQuery(effectiveFilters);
     router.push(query.toString() ? `/search?${query.toString()}` : '/search');
   };
 
   return (
-    <main className="min-h-screen bg-[#f7faf9] pb-28 text-[#16254d]">
+    <main className="min-h-screen bg-[#f7faf9] pb-[calc(148px+env(safe-area-inset-bottom))] md:pb-28 text-[#16254d]">
       <header className="sticky top-0 z-30 border-b border-slate-100 bg-white/95 backdrop-blur">
         <div className="mx-auto flex h-[72px] max-w-[1120px] items-center justify-between px-4 sm:px-6">
           <Link href="/search" aria-label="Back to search" className="flex h-10 w-10 items-center justify-center rounded-full text-[#16254d] transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600">
@@ -206,9 +250,21 @@ export default function FilterPage() {
               <input aria-label="Search locality, area or landmark" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search locality, area or landmark..." className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-12 pr-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10" />
             </div>
             <div className="mt-3 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
-              {locations.filter((location) => !search || location.toLowerCase().includes(search.toLowerCase())).map((location) => (
-                <ChoiceChip key={location} selected={filters.city === location} onClick={() => update('city', location)} label={location} />
-              ))}
+              {locations.filter((location) => !search || location.toLowerCase().includes(search.toLowerCase())).map((location) => {
+                const isSelected = filters.q.trim().toLowerCase() === location.toLowerCase();
+                return (
+                  <ChoiceChip
+                    key={location}
+                    selected={isSelected}
+                    onClick={() => {
+                      const nextLocality = isSelected ? '' : location;
+                      setSearch(nextLocality);
+                      setFilters((current) => ({ ...current, city: current.city || 'Bhopal', q: nextLocality }));
+                    }}
+                    label={location}
+                  />
+                );
+              })}
             </div>
           </section>
 
@@ -269,12 +325,12 @@ export default function FilterPage() {
         {(error || selectedAmenities > 0) && <p role={error ? 'alert' : undefined} className={`mt-4 text-center text-xs ${error ? 'text-amber-700' : 'text-slate-500'}`}>{error || `${selectedAmenities} amenity filter${selectedAmenities === 1 ? '' : 's'} selected`}</p>}
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-100 bg-white/95 px-3 min-[360px]:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur sm:px-6">
-        <div className="mx-auto flex max-w-[1120px] items-center justify-between gap-4">
+      <div className="fixed inset-x-0 bottom-[calc(61px+env(safe-area-inset-bottom))] md:bottom-0 z-40 border-t border-slate-100 bg-white/95 px-3 min-[360px]:px-4 py-3 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur sm:px-6">
+        <div className="mx-auto flex max-w-[1120px] items-center justify-between gap-2 min-[360px]:gap-4">
           <div className="min-w-0">
-            <p className="text-xl font-black text-[#079669] sm:text-2xl">{isLoading ? '...' : resultCount ?? 0} <span className="text-sm font-bold text-[#16254d] sm:text-base">PGs found</span></p>
+            <p className="truncate text-lg min-[360px]:text-xl font-black text-[#079669] sm:text-2xl">{isLoading ? '...' : resultCount ?? 0} <span className="text-xs min-[360px]:text-sm font-bold text-[#16254d] sm:text-base">PGs found</span></p>
           </div>
-          <button type="button" onClick={applyFilters} className="inline-flex h-11 sm:h-12 shrink-0 items-center justify-center gap-2 min-[360px]:gap-3 rounded-xl bg-[#079669] px-4 min-[360px]:px-6 text-xs min-[360px]:text-sm font-extrabold text-white shadow-[0_8px_18px_rgba(7,150,105,0.24)] transition hover:bg-[#057f59] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:scale-[0.98] sm:min-w-[214px]">
+          <button type="button" onClick={applyFilters} className="inline-flex h-11 sm:h-12 shrink-0 items-center justify-center gap-1.5 min-[360px]:gap-3 rounded-xl bg-[#079669] px-3.5 min-[360px]:px-6 text-xs min-[360px]:text-sm font-extrabold text-white shadow-[0_8px_18px_rgba(7,150,105,0.24)] transition hover:bg-[#057f59] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:scale-[0.98] sm:min-w-[214px]">
             Apply Filters
             <ChevronRight className="h-5 w-5" />
           </button>

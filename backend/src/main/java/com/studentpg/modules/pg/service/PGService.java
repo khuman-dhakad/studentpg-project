@@ -37,6 +37,7 @@ public class PGService {
     private final CloudinaryService cloudinaryService;
     private final com.studentpg.modules.pg.repository.UnassignedImageUploadRepository unassignedImageUploadRepository;
     private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
+    private final FeaturedPgLockService featuredPgLockService;
 
     @org.springframework.beans.factory.annotation.Autowired
     public PGService(
@@ -45,13 +46,25 @@ public class PGService {
             CloudinaryService cloudinaryService,
             com.studentpg.modules.pg.repository.UnassignedImageUploadRepository unassignedImageUploadRepository,
             @org.springframework.beans.factory.annotation.Autowired(required = false)
-            org.springframework.data.mongodb.core.MongoTemplate mongoTemplate
+            org.springframework.data.mongodb.core.MongoTemplate mongoTemplate,
+            FeaturedPgLockService featuredPgLockService
     ) {
         this.pgRepository = pgRepository;
         this.ownerRepository = ownerRepository;
         this.cloudinaryService = cloudinaryService;
         this.unassignedImageUploadRepository = unassignedImageUploadRepository;
         this.mongoTemplate = mongoTemplate;
+        this.featuredPgLockService = featuredPgLockService;
+    }
+
+    public PGService(
+            PGRepository pgRepository,
+            OwnerRepository ownerRepository,
+            CloudinaryService cloudinaryService,
+            com.studentpg.modules.pg.repository.UnassignedImageUploadRepository unassignedImageUploadRepository,
+            org.springframework.data.mongodb.core.MongoTemplate mongoTemplate
+    ) {
+        this(pgRepository, ownerRepository, cloudinaryService, unassignedImageUploadRepository, mongoTemplate, null);
     }
 
     public PGService(
@@ -60,7 +73,7 @@ public class PGService {
             CloudinaryService cloudinaryService,
             com.studentpg.modules.pg.repository.UnassignedImageUploadRepository unassignedImageUploadRepository
     ) {
-        this(pgRepository, ownerRepository, cloudinaryService, unassignedImageUploadRepository, null);
+        this(pgRepository, ownerRepository, cloudinaryService, unassignedImageUploadRepository, null, null);
     }
 
     public PGService(
@@ -68,7 +81,7 @@ public class PGService {
             OwnerRepository ownerRepository,
             CloudinaryService cloudinaryService
     ) {
-        this(pgRepository, ownerRepository, cloudinaryService, null, null);
+        this(pgRepository, ownerRepository, cloudinaryService, null, null, null);
     }
 
 
@@ -264,6 +277,18 @@ public class PGService {
             String id,
             PG updatedPG
     ) {
+        return updatePG(id, updatedPG, null);
+    }
+
+    @CacheEvict(
+            value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+            allEntries = true
+    )
+    public String updatePG(
+            String id,
+            PG updatedPG,
+            String expectedVersionParam
+    ) {
 
         if (updatedPG == null) {
             throw new IllegalArgumentException("PG data is required.");
@@ -277,11 +302,11 @@ public class PGService {
         Owner owner = getAuthenticatedOwner();
 
         if (owner == null) {
-    throw new SecurityException("Authentication required.");
-}
-if (!owner.isActive()) {
-    throw new SecurityException("Account is disabled.");
-}
+            throw new SecurityException("Authentication required.");
+        }
+        if (!owner.isActive()) {
+            throw new SecurityException("Account is disabled.");
+        }
 
         /*
          * FIND EXISTING PG
@@ -297,36 +322,27 @@ if (!owner.isActive()) {
 
 
         /*
-         * OWNERSHIP CHECK
+         * OWNERSHIP CHECK (before exposing version conflicts)
          */
 
-        if (
-                !owner.getId()
-                        .equals(existingPG.getOwnerId())
-        ) {
-           throw new SecurityException("Access denied.");       
+        if (!owner.getId().equals(existingPG.getOwnerId())) {
+            throw new SecurityException("Access denied.");
         }
 
+        com.studentpg.common.util.PGVersionToken.Expectation expectedVersion =
+                com.studentpg.common.util.PGVersionToken.resolveForUpdate(expectedVersionParam, updatedPG.getVersion());
+        com.studentpg.common.util.PGVersionToken.assertMatches(existingPG, expectedVersion);
+
+        if (featuredPgLockService == null) {
+            throw new IllegalStateException("Featured listing transaction infrastructure is unavailable.");
+        }
 
         normalizeAndValidatePropertyAndPricing(updatedPG);
+        // Validate supplied location fields against existing location without mutating updatedPG.
+        resolveValidatedLocation(updatedPG, existingPG.getLocation());
 
         /*
          * ========================================================
-         * STEP 1
-         * CHECK WHETHER ACTUAL CHANGE EXISTS
-         * ========================================================
-         */
-
-        boolean changed =
-                hasPGChanged(
-                        existingPG,
-                        updatedPG
-                );
-
-
-        /*
-         * ========================================================
-         * STEP 2
          * MINIMUM 3 IMAGES + OWNERSHIP / URL VALIDATION
          * ========================================================
          */
@@ -338,131 +354,73 @@ if (!owner.isActive()) {
             throw new IllegalArgumentException("At least 3 images are required.");
         }
 
-        if (!Objects.equals(updatedPG.getVersion(), existingPG.getVersion())) {
-            if (updatedPG.getVersion() == null) {
-                throw new com.studentpg.common.exception.ConflictException(
-                        "Listing version is required. Please refresh the listing and try again.");
-            }
-            throw new com.studentpg.common.exception.ConflictException(
-                    "This listing was updated by another request. Please refresh and try again.");
-        }
-
         ClaimedImagesResult claimedResult =
                 validateAndClaimPgImages(owner, updatedPG.getImages(), existingPG.getImages());
         java.util.List<com.studentpg.modules.pg.entity.UnassignedImageUpload> claimedUploads =
                 claimedResult.claimedRecords();
 
+        boolean changed;
         try {
-            /*
-             * ========================================================
-             * STEP 3
-             * UPDATE ONLY OWNER-EDITABLE FIELDS
-             * ========================================================
-             */
+            changed = featuredPgLockService.executeInFeaturedTransaction(mt -> {
+                PG current = mt.findById(id, PG.class);
+                if (current == null) {
+                    throw new ResourceNotFoundException("PG not found.");
+                }
+                if (!owner.getId().equals(current.getOwnerId())) {
+                    throw new SecurityException("Access denied.");
+                }
+                com.studentpg.common.util.PGVersionToken.assertMatches(current, expectedVersion);
 
-            existingPG.setPgName(
-                    updatedPG.getPgName()
-            );
+                // Re-resolve against current persisted location inside the transaction.
+                GeoJsonPoint txResolvedLocation = resolveValidatedLocation(updatedPG, current.getLocation());
 
-            existingPG.setDescription(
-                    updatedPG.getDescription()
-            );
+                // Compare against validated pricing, normalized location, and trusted image list.
+                boolean materialChange = hasPGChanged(current, updatedPG, txResolvedLocation, claimedResult.trustedImages());
 
-            existingPG.setGender(
-                    updatedPG.getGender()
-            );
+                current.setPgName(updatedPG.getPgName());
+                current.setDescription(updatedPG.getDescription());
+                current.setGender(updatedPG.getGender());
+                current.setRoomType(updatedPG.getRoomType());
+                current.setCategory(updatedPG.getCategory());
+                current.setPropertyType(updatedPG.getPropertyType());
+                current.setRoomPricing(updatedPG.getRoomPricing());
+                current.setFoodAvailable(updatedPG.isFoodAvailable());
+                current.setWifiAvailable(updatedPG.isWifiAvailable());
+                current.setParkingAvailable(updatedPG.isParkingAvailable());
+                current.setLaundryAvailable(updatedPG.isLaundryAvailable());
+                current.setAcAvailable(updatedPG.isAcAvailable());
+                current.setPowerBackup(updatedPG.isPowerBackup());
+                current.setAddress(updatedPG.getAddress());
+                current.setCity(updatedPG.getCity());
+                current.setState(updatedPG.getState());
+                current.setPincode(updatedPG.getPincode());
+                current.setLandmark(updatedPG.getLandmark());
+                current.setLocation(txResolvedLocation);
+                current.setRent(updatedPG.getRent());
+                current.setSecurityDeposit(updatedPG.getSecurityDeposit());
+                current.setNoticePeriod(updatedPG.getNoticePeriod());
+                current.setImages(claimedResult.trustedImages());
 
-            existingPG.setRoomType(
-                    updatedPG.getRoomType()
-            );
+                if (materialChange) {
+                    current.setApprovalStatus(ApprovalStatus.PENDING);
+                    // Resetting to PENDING atomically releases featured capacity.
+                    current.setFeatured(false);
+                    current.setFeaturedUntil(null);
+                }
 
-            existingPG.setCategory(
-                    updatedPG.getCategory()
-            );
-
-            existingPG.setPropertyType(
-                    updatedPG.getPropertyType()
-            );
-
-            existingPG.setRoomPricing(
-                    updatedPG.getRoomPricing()
-            );
-
-            existingPG.setFoodAvailable(
-                    updatedPG.isFoodAvailable()
-            );
-
-            existingPG.setWifiAvailable(
-                    updatedPG.isWifiAvailable()
-            );
-
-            existingPG.setParkingAvailable(
-                    updatedPG.isParkingAvailable()
-            );
-
-            existingPG.setLaundryAvailable(
-                    updatedPG.isLaundryAvailable()
-            );
-
-            existingPG.setAcAvailable(
-                    updatedPG.isAcAvailable()
-            );
-
-            existingPG.setPowerBackup(
-                    updatedPG.isPowerBackup()
-            );
-
-            existingPG.setAddress(
-                    updatedPG.getAddress()
-            );
-
-            existingPG.setCity(
-                    updatedPG.getCity()
-            );
-
-            existingPG.setState(
-                    updatedPG.getState()
-            );
-
-            existingPG.setPincode(
-                    updatedPG.getPincode()
-            );
-
-            existingPG.setLandmark(
-                    updatedPG.getLandmark()
-            );
-
-            normalizeAndValidateLocation(updatedPG);
-            existingPG.setLocation(updatedPG.getLocation());
-
-            existingPG.setRent(
-                    updatedPG.getRent()
-            );
-
-            existingPG.setSecurityDeposit(
-                    updatedPG.getSecurityDeposit()
-            );
-
-            existingPG.setNoticePeriod(
-                    updatedPG.getNoticePeriod()
-            );
-
-            existingPG.setImages(
-                    claimedResult.trustedImages()
-            );
-
-            if (changed) {
-                existingPG.setApprovalStatus(ApprovalStatus.PENDING);
-            }
-        } catch (RuntimeException ex) {
-            restoreClaimedUploadsIfUnreferenced(claimedUploads);
+                mt.save(current);
+                return materialChange;
+            });
+        } catch (FeaturedPgLockService.AmbiguousTransactionCommitException ex) {
+            org.slf4j.LoggerFactory.getLogger(PGService.class)
+                    .warn("PG update transaction outcome is ambiguous for PG {}; leaving {} claimed image upload record(s) absent for reconciliation",
+                            id, claimedUploads.size());
             throw ex;
-        }
-
-        try {
-            pgRepository.save(existingPG);
         } catch (RuntimeException ex) {
-            if (isDefinitelyRejectedPgSave(ex)) {
+            if (isDefinitelyRejectedPgSave(ex)
+                    || ex instanceof com.studentpg.common.exception.ConflictException
+                    || ex instanceof ResourceNotFoundException
+                    || ex instanceof SecurityException) {
                 restoreClaimedUploadsIfUnreferenced(claimedUploads);
             } else {
                 org.slf4j.LoggerFactory.getLogger(PGService.class)
@@ -605,28 +563,76 @@ if (!owner.isActive()) {
         if (pg == null) {
             return;
         }
-
-        if (pg.getLocation() != null) {
-            validateCoordinates(pg.getLocation().getY(), pg.getLocation().getX());
-            return;
-        }
-
-        Double latitude = pg.getLatitude();
-        Double longitude = pg.getLongitude();
-
-        if (latitude == null && longitude == null) {
-            return;
-        }
-
-        if (latitude == null || longitude == null) {
-            throw new IllegalArgumentException("Both latitude and longitude are required when providing a location.");
-        }
-
-        validateCoordinates(latitude, longitude);
-        pg.setLocation(new GeoJsonPoint(longitude, latitude));
+        GeoJsonPoint resolved = resolveValidatedLocation(pg, null);
+        pg.setLocation(resolved);
     }
 
-    private void validateCoordinates(double latitude, double longitude) {
+    /**
+     * Resolves and validates PG location updates while distinguishing omitted fields,
+     * explicit nulls, incomplete coordinates, invalid values, and client-supplied GeoJSON.
+     */
+    public static GeoJsonPoint resolveValidatedLocation(PG incoming, GeoJsonPoint existingLocation) {
+        if (incoming == null) {
+            return existingLocation;
+        }
+
+        boolean hasLoc = incoming.isLocationProvided();
+        boolean hasLat = incoming.isLatitudeProvided();
+        boolean hasLng = incoming.isLongitudeProvided();
+
+        if (!hasLoc && !hasLat && !hasLng) {
+            // Omitted location fields preserve existing persisted GeoJSON data.
+            return existingLocation;
+        }
+
+        GeoJsonPoint rawLoc = incoming.getSuppliedLocation();
+        Double rawLat = incoming.getSuppliedLatitude();
+        Double rawLng = incoming.getSuppliedLongitude();
+
+        if (hasLat || hasLng) {
+            if (!hasLat || !hasLng) {
+                throw new IllegalArgumentException(
+                        "Both latitude and longitude are required when providing a location.");
+            }
+            if (rawLat == null && rawLng == null) {
+                if (hasLoc && rawLoc != null) {
+                    throw new IllegalArgumentException(
+                            "Conflicting location coordinates and GeoJSON point in request.");
+                }
+                // Explicit null coordinates remove existing location.
+                return null;
+            }
+            if (rawLat == null || rawLng == null) {
+                throw new IllegalArgumentException(
+                        "Both latitude and longitude are required when providing a location.");
+            }
+            validateCoordinatesStatic(rawLat, rawLng);
+            double normLat = rawLat == 0.0 ? 0.0 : rawLat;
+            double normLng = rawLng == 0.0 ? 0.0 : rawLng;
+            GeoJsonPoint canonical = new GeoJsonPoint(normLng, normLat);
+            if (hasLoc && rawLoc != null) {
+                validateCoordinatesStatic(rawLoc.getY(), rawLoc.getX());
+                double locLat = rawLoc.getY() == 0.0 ? 0.0 : rawLoc.getY();
+                double locLng = rawLoc.getX() == 0.0 ? 0.0 : rawLoc.getX();
+                if (Double.compare(locLat, normLat) != 0 || Double.compare(locLng, normLng) != 0) {
+                    throw new IllegalArgumentException(
+                            "GeoJSON location must match the provided latitude and longitude.");
+                }
+            }
+            return canonical;
+        }
+
+        // Only location (GeoJsonPoint) was explicitly provided.
+        if (rawLoc == null) {
+            return null;
+        }
+        validateCoordinatesStatic(rawLoc.getY(), rawLoc.getX());
+        double normLat = rawLoc.getY() == 0.0 ? 0.0 : rawLoc.getY();
+        double normLng = rawLoc.getX() == 0.0 ? 0.0 : rawLoc.getX();
+        return new GeoJsonPoint(normLng, normLat);
+    }
+
+    private static void validateCoordinatesStatic(double latitude, double longitude) {
         if (Double.isNaN(latitude) || Double.isInfinite(latitude)
                 || Double.isNaN(longitude) || Double.isInfinite(longitude)) {
             throw new IllegalArgumentException("Latitude and longitude must be valid numbers.");
@@ -643,7 +649,9 @@ if (!owner.isActive()) {
 
     private boolean hasPGChanged(
             PG oldPG,
-            PG newPG
+            PG newPG,
+            GeoJsonPoint newLocation,
+            java.util.List<PGImage> newImages
     ) {
 
 
@@ -709,12 +717,7 @@ if (!owner.isActive()) {
             return true;
         }
 
-        if (
-                !Objects.equals(
-                        oldPG.getRoomPricing() == null ? java.util.List.of() : oldPG.getRoomPricing(),
-                        newPG.getRoomPricing() == null ? java.util.List.of() : newPG.getRoomPricing()
-                )
-        ) {
+        if (!roomPricingEquals(oldPG.getRoomPricing(), newPG.getRoomPricing())) {
             return true;
         }
 
@@ -824,30 +827,20 @@ if (!owner.isActive()) {
             return true;
         }
 
-        if (!Objects.equals(oldPG.getLocation(), newPG.getLocation())) {
+        if (!Objects.equals(oldPG.getLocation(), newLocation)) {
             return true;
         }
 
         /*
-         * PRICING
+         * PRICING (scale-insensitive BigDecimal comparison)
          */
 
-        if (
-                !Objects.equals(
-                        oldPG.getRent(),
-                        newPG.getRent()
-                )
-        ) {
+        if (!bigDecimalEquals(oldPG.getRent(), newPG.getRent())) {
             return true;
         }
 
 
-        if (
-                !Objects.equals(
-                        oldPG.getSecurityDeposit(),
-                        newPG.getSecurityDeposit()
-                )
-        ) {
+        if (!bigDecimalEquals(oldPG.getSecurityDeposit(), newPG.getSecurityDeposit())) {
             return true;
         }
 
@@ -863,15 +856,10 @@ if (!owner.isActive()) {
 
 
         /*
-         * IMAGES
+         * IMAGES (exact publicId + url, order-sensitive)
          */
 
-        if (
-                !Objects.equals(
-                        oldPG.getImages(),
-                        newPG.getImages()
-                )
-        ) {
+        if (!Objects.equals(oldPG.getImages(), newImages)) {
             return true;
         }
 
@@ -881,6 +869,41 @@ if (!owner.isActive()) {
          */
 
         return false;
+    }
+
+    private static boolean bigDecimalEquals(java.math.BigDecimal a, java.math.BigDecimal b) {
+        if (a == b) {
+            return true;
+        }
+        if (a == null || b == null) {
+            return false;
+        }
+        return a.compareTo(b) == 0;
+    }
+
+    private static boolean roomPricingEquals(
+            java.util.List<RoomPriceEntry> oldList,
+            java.util.List<RoomPriceEntry> newList
+    ) {
+        java.util.List<RoomPriceEntry> left = oldList == null ? java.util.List.of() : new java.util.ArrayList<>(oldList);
+        java.util.List<RoomPriceEntry> right = newList == null ? java.util.List.of() : new java.util.ArrayList<>(newList);
+        if (left.size() != right.size()) {
+            return false;
+        }
+        java.util.Comparator<RoomPriceEntry> comparator = java.util.Comparator
+                .comparing((RoomPriceEntry e) -> e == null || e.getRoomType() == null ? "" : e.getRoomType().name())
+                .thenComparing(
+                        e -> e == null ? null : e.getRent(),
+                        java.util.Comparator.nullsFirst(java.math.BigDecimal::compareTo)
+                );
+        left.sort(comparator);
+        right.sort(comparator);
+        for (int i = 0; i < left.size(); i++) {
+            if (!Objects.equals(left.get(i), right.get(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
 
@@ -895,28 +918,69 @@ if (!owner.isActive()) {
             allEntries = true
     )
     public String deletePG(String id) {
+        return deletePG(id, null);
+    }
+
+    @CacheEvict(
+            value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+            allEntries = true
+    )
+    public String deletePG(String id, String expectedVersionRaw) {
 
         Owner owner = getAuthenticatedOwner();
 
         if (owner == null) {
-    throw new SecurityException("Authentication required.");
-}
-if (!owner.isActive()) {
-    throw new SecurityException("Account is disabled.");
-}
+            throw new SecurityException("Authentication required.");
+        }
+        if (!owner.isActive()) {
+            throw new SecurityException("Account is disabled.");
+        }
         PG existingPG = pgRepository
                 .findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("PG not found."));
 
+        // Check ownership before exposing version conflict information.
         if (!owner.getId().equals(existingPG.getOwnerId())) {
             throw new SecurityException("Access denied.");
         }
 
-        // Optimistic-lock guarded delete prevents races with concurrent edits, image changes, or moderation.
-        pgRepository.delete(existingPG);
+        com.studentpg.common.util.PGVersionToken.Expectation expectedVersion =
+                com.studentpg.common.util.PGVersionToken.parseRequired(expectedVersionRaw);
+        com.studentpg.common.util.PGVersionToken.assertMatches(existingPG, expectedVersion);
 
-        if (cloudinaryService != null && unassignedImageUploadRepository != null && existingPG.getImages() != null) {
-            for (PGImage img : existingPG.getImages()) {
+        if (featuredPgLockService == null) {
+            throw new IllegalStateException("Featured listing transaction infrastructure is unavailable.");
+        }
+
+        PG removedPG = featuredPgLockService.executeInFeaturedTransaction(mt -> {
+            PG current = mt.findById(id, PG.class);
+            if (current == null) {
+                throw new ResourceNotFoundException("PG not found.");
+            }
+            if (!owner.getId().equals(current.getOwnerId())) {
+                throw new SecurityException("Access denied.");
+            }
+            com.studentpg.common.util.PGVersionToken.assertMatches(current, expectedVersion);
+
+            PG removed = mt.findAndRemove(
+                    org.springframework.data.mongodb.core.query.Query.query(
+                            new org.springframework.data.mongodb.core.query.Criteria().andOperator(
+                                    org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id),
+                                    expectedVersion.toMongoCriteria()
+                            )
+                    ),
+                    PG.class
+            );
+            if (removed == null) {
+                throw new com.studentpg.common.exception.ConflictException(
+                        com.studentpg.common.util.PGVersionToken.STALE_VERSION_MESSAGE);
+            }
+            return removed;
+        });
+
+        // External Cloudinary cleanup executes strictly AFTER transaction commit succeeds.
+        if (cloudinaryService != null && unassignedImageUploadRepository != null && removedPG.getImages() != null) {
+            for (PGImage img : removedPG.getImages()) {
                 if (img != null && isSafePgAssetPublicId(img.getPublicId())) {
                     try {
                         if (!pgRepository.existsByImagesPublicId(img.getPublicId())
@@ -1290,9 +1354,25 @@ if (!owner.isActive()) {
      * ============================================================
      */
 
+    @CacheEvict(
+            value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+            allEntries = true
+    )
     public String uploadImages(
             String pgId,
             MultipartFile[] images
+    ) throws IOException {
+        return uploadImages(pgId, images, null);
+    }
+
+    @CacheEvict(
+            value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+            allEntries = true
+    )
+    public String uploadImages(
+            String pgId,
+            MultipartFile[] images,
+            String expectedVersionRaw
     ) throws IOException {
 
         Owner owner = getAuthenticatedOwner();
@@ -1313,6 +1393,14 @@ if (!owner.isActive()) {
         if (!owner.getId().equals(pg.getOwnerId())) {
             throw new SecurityException("Access denied.");
         }
+        // Validate client-supplied version BEFORE any Cloudinary uploads.
+        com.studentpg.common.util.PGVersionToken.Expectation expectedVersion =
+                com.studentpg.common.util.PGVersionToken.parseRequired(expectedVersionRaw);
+        com.studentpg.common.util.PGVersionToken.assertMatches(pg, expectedVersion);
+
+        if (featuredPgLockService == null) {
+            throw new IllegalStateException("Featured listing transaction infrastructure is unavailable.");
+        }
         if (pg.getImages() == null) {
             throw new IllegalStateException("PG image collection is not initialized.");
         }
@@ -1327,6 +1415,7 @@ if (!owner.isActive()) {
             }
         }
 
+        // Perform external Cloudinary uploads strictly OUTSIDE the retryable MongoDB transaction.
         java.util.List<PGImage> newlyUploaded = new java.util.ArrayList<>();
         String cloudName = cloudinaryService != null ? cloudinaryService.getCloudName() : null;
         try {
@@ -1337,9 +1426,6 @@ if (!owner.isActive()) {
                 }
                 newlyUploaded.add(new PGImage(meta.publicId(), meta.url()));
             }
-            java.util.List<PGImage> combined = new java.util.ArrayList<>(pg.getImages());
-            combined.addAll(newlyUploaded);
-            pg.setImages(combined);
         } catch (IOException | RuntimeException ex) {
             for (PGImage uploaded : newlyUploaded) {
                 if (uploaded != null) {
@@ -1349,10 +1435,39 @@ if (!owner.isActive()) {
             throw ex;
         }
 
+        boolean resetToPending;
         try {
-            pgRepository.save(pg);
+            resetToPending = featuredPgLockService.executeInFeaturedTransaction(mt -> {
+                PG current = mt.findById(pgId, PG.class);
+                if (current == null) {
+                    throw new ResourceNotFoundException("PG not found.");
+                }
+                if (!owner.getId().equals(current.getOwnerId())) {
+                    throw new SecurityException("Access denied.");
+                }
+                com.studentpg.common.util.PGVersionToken.assertMatches(current, expectedVersion);
+                if (current.getImages() == null) {
+                    throw new IllegalStateException("PG image collection is not initialized.");
+                }
+                if (current.getImages().size() + newlyUploaded.size() > 10) {
+                    throw new IllegalArgumentException("A PG can have a maximum of 10 images.");
+                }
+
+                java.util.List<PGImage> combined = new java.util.ArrayList<>(current.getImages());
+                combined.addAll(newlyUploaded);
+                boolean materialChange = !Objects.equals(current.getImages(), combined);
+                boolean becamePending = applyImageModerationTransition(current, materialChange);
+                current.setImages(combined);
+                mt.save(current);
+                return becamePending;
+            });
+        } catch (FeaturedPgLockService.AmbiguousTransactionCommitException ex) {
+            org.slf4j.LoggerFactory.getLogger(PGService.class)
+                    .warn("PG uploadImages transaction outcome is ambiguous for PG {}; preserving {} uploaded image(s) for reconciliation",
+                            pgId, newlyUploaded.size());
+            throw ex;
         } catch (RuntimeException ex) {
-            if (isDefinitelyRejectedPgSave(ex)) {
+            if (isDefinitelyRejectedImageMutation(ex)) {
                 for (PGImage uploaded : newlyUploaded) {
                     if (uploaded != null) {
                         safeCleanupUploadedPgImage(uploaded.getPublicId());
@@ -1366,7 +1481,33 @@ if (!owner.isActive()) {
             throw ex;
         }
 
-        return "Images uploaded successfully.";
+        return resetToPending
+                ? "Images uploaded successfully. Waiting for admin approval."
+                : "Images uploaded successfully.";
+    }
+
+    private boolean applyImageModerationTransition(PG current, boolean materialChange) {
+        if (!materialChange) {
+            return false;
+        }
+        boolean wasApproved = current.getApprovalStatus() == ApprovalStatus.APPROVED;
+        if (wasApproved) {
+            current.setApprovalStatus(ApprovalStatus.PENDING);
+        }
+        if (current.getApprovalStatus() != ApprovalStatus.APPROVED && current.isFeatured()) {
+            // Atomically release featured capacity whenever the listing is no longer approved.
+            current.setFeatured(false);
+            current.setFeaturedUntil(null);
+        }
+        return wasApproved;
+    }
+
+    private boolean isDefinitelyRejectedImageMutation(RuntimeException ex) {
+        return isDefinitelyRejectedPgSave(ex)
+                || ex instanceof com.studentpg.common.exception.ConflictException
+                || ex instanceof ResourceNotFoundException
+                || ex instanceof SecurityException
+                || ex instanceof IllegalStateException;
     }
 
 
@@ -1376,9 +1517,25 @@ if (!owner.isActive()) {
      * ============================================================
      */
 
+    @CacheEvict(
+            value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+            allEntries = true
+    )
     public String deleteImage(
             String pgId,
             String publicId
+    ) throws IOException {
+        return deleteImage(pgId, publicId, null);
+    }
+
+    @CacheEvict(
+            value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+            allEntries = true
+    )
+    public String deleteImage(
+            String pgId,
+            String publicId,
+            String expectedVersionRaw
     ) throws IOException {
 
         Owner owner = getAuthenticatedOwner();
@@ -1395,6 +1552,13 @@ if (!owner.isActive()) {
         if (!owner.getId().equals(pg.getOwnerId())) {
             throw new SecurityException("Access denied.");
         }
+        com.studentpg.common.util.PGVersionToken.Expectation expectedVersion =
+                com.studentpg.common.util.PGVersionToken.parseRequired(expectedVersionRaw);
+        com.studentpg.common.util.PGVersionToken.assertMatches(pg, expectedVersion);
+
+        if (featuredPgLockService == null) {
+            throw new IllegalStateException("Featured listing transaction infrastructure is unavailable.");
+        }
         if (pg.getImages() == null || pg.getImages().isEmpty()) {
             throw new ResourceNotFoundException("No images found.");
         }
@@ -1407,12 +1571,35 @@ if (!owner.isActive()) {
             throw new ResourceNotFoundException("Image not found.");
         }
 
-        // Remove from DB FIRST so assets still referenced elsewhere are never deleted.
-        java.util.List<PGImage> remaining = new java.util.ArrayList<>(pg.getImages());
-        remaining.removeIf(image -> image != null && Objects.equals(image.getPublicId(), publicId));
-        pg.setImages(remaining);
-        pgRepository.save(pg);
+        // Remove from DB FIRST inside the featured singleton-lock transaction.
+        boolean resetToPending = featuredPgLockService.executeInFeaturedTransaction(mt -> {
+            PG current = mt.findById(pgId, PG.class);
+            if (current == null) {
+                throw new ResourceNotFoundException("PG not found.");
+            }
+            if (!owner.getId().equals(current.getOwnerId())) {
+                throw new SecurityException("Access denied.");
+            }
+            com.studentpg.common.util.PGVersionToken.assertMatches(current, expectedVersion);
+            if (current.getImages() == null || current.getImages().isEmpty()) {
+                throw new ResourceNotFoundException("No images found.");
+            }
+            boolean present = current.getImages().stream()
+                    .anyMatch(image -> image != null && Objects.equals(image.getPublicId(), publicId));
+            if (!present) {
+                throw new ResourceNotFoundException("Image not found.");
+            }
 
+            java.util.List<PGImage> remaining = new java.util.ArrayList<>(current.getImages());
+            remaining.removeIf(image -> image != null && Objects.equals(image.getPublicId(), publicId));
+            boolean materialChange = !Objects.equals(current.getImages(), remaining);
+            boolean becamePending = applyImageModerationTransition(current, materialChange);
+            current.setImages(remaining);
+            mt.save(current);
+            return becamePending;
+        });
+
+        // External Cloudinary cleanup runs strictly AFTER transaction commit succeeds.
         if (cloudinaryService != null && unassignedImageUploadRepository != null && isSafePgAssetPublicId(imageToDelete.getPublicId())) {
             try {
                 if (!pgRepository.existsByImagesPublicId(imageToDelete.getPublicId())
@@ -1426,7 +1613,9 @@ if (!owner.isActive()) {
             }
         }
 
-        return "Image deleted successfully.";
+        return resetToPending
+                ? "Image deleted successfully. Waiting for admin approval."
+                : "Image deleted successfully.";
     }
 
 
@@ -1479,10 +1668,27 @@ if (!owner.isActive()) {
      * ============================================================
      */
 
+    @CacheEvict(
+            value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+            allEntries = true
+    )
     public String replaceImage(
             String pgId,
             String publicId,
             MultipartFile newImage
+    ) throws IOException {
+        return replaceImage(pgId, publicId, newImage, null);
+    }
+
+    @CacheEvict(
+            value = {"approvedPgs", "pgDetails", "searchSuggestions", "pgSearch"},
+            allEntries = true
+    )
+    public String replaceImage(
+            String pgId,
+            String publicId,
+            MultipartFile newImage,
+            String expectedVersionRaw
     ) throws IOException {
 
         Owner owner = getAuthenticatedOwner();
@@ -1500,6 +1706,14 @@ if (!owner.isActive()) {
         if (!owner.getId().equals(pg.getOwnerId())) {
             throw new SecurityException("Access denied.");
         }
+        // Validate client-supplied version BEFORE any Cloudinary upload side effects.
+        com.studentpg.common.util.PGVersionToken.Expectation expectedVersion =
+                com.studentpg.common.util.PGVersionToken.parseRequired(expectedVersionRaw);
+        com.studentpg.common.util.PGVersionToken.assertMatches(pg, expectedVersion);
+
+        if (featuredPgLockService == null) {
+            throw new IllegalStateException("Featured listing transaction infrastructure is unavailable.");
+        }
         if (pg.getImages() == null || pg.getImages().isEmpty()) {
             throw new ResourceNotFoundException("Image not found.");
         }
@@ -1515,28 +1729,52 @@ if (!owner.isActive()) {
             throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.");
         }
 
+        // Upload new asset strictly OUTSIDE the retryable MongoDB transaction.
         String cloudName = cloudinaryService != null ? cloudinaryService.getCloudName() : null;
         CloudinaryService.UploadedPgImage uploadedMeta = cloudinaryService.uploadImageWithMetadata(newImage);
         if (!isValidUploadedPgImageMetadata(uploadedMeta, cloudName)) {
             throw new IllegalStateException("Uploaded image metadata is invalid.");
         }
         PGImage uploadedImage = new PGImage(uploadedMeta.publicId(), uploadedMeta.url());
-        try {
-            java.util.List<PGImage> updated = new java.util.ArrayList<>(pg.getImages());
-            int imageIndex = updated.indexOf(existingImage);
-            updated.set(imageIndex, uploadedImage);
-            pg.setImages(updated);
-        } catch (RuntimeException ex) {
-            if (uploadedImage != null) {
-                safeCleanupUploadedPgImage(uploadedImage.getPublicId());
-            }
-            throw ex;
-        }
 
+        boolean resetToPending;
         try {
-            pgRepository.save(pg);
+            resetToPending = featuredPgLockService.executeInFeaturedTransaction(mt -> {
+                PG current = mt.findById(pgId, PG.class);
+                if (current == null) {
+                    throw new ResourceNotFoundException("PG not found.");
+                }
+                if (!owner.getId().equals(current.getOwnerId())) {
+                    throw new SecurityException("Access denied.");
+                }
+                com.studentpg.common.util.PGVersionToken.assertMatches(current, expectedVersion);
+                if (current.getImages() == null || current.getImages().isEmpty()) {
+                    throw new ResourceNotFoundException("Image not found.");
+                }
+                PGImage txExisting = current.getImages().stream()
+                        .filter(image -> image != null && Objects.equals(image.getPublicId(), publicId))
+                        .findFirst()
+                        .orElse(null);
+                if (txExisting == null) {
+                    throw new ResourceNotFoundException("Image not found.");
+                }
+
+                java.util.List<PGImage> updated = new java.util.ArrayList<>(current.getImages());
+                int imageIndex = updated.indexOf(txExisting);
+                updated.set(imageIndex, uploadedImage);
+                boolean materialChange = !Objects.equals(current.getImages(), updated);
+                boolean becamePending = applyImageModerationTransition(current, materialChange);
+                current.setImages(updated);
+                mt.save(current);
+                return becamePending;
+            });
+        } catch (FeaturedPgLockService.AmbiguousTransactionCommitException ex) {
+            org.slf4j.LoggerFactory.getLogger(PGService.class)
+                    .warn("PG replaceImage transaction outcome is ambiguous for PG {}; preserving both assets for reconciliation",
+                            pgId);
+            throw ex;
         } catch (RuntimeException ex) {
-            if (isDefinitelyRejectedPgSave(ex) && uploadedImage != null) {
+            if (isDefinitelyRejectedImageMutation(ex)) {
                 safeCleanupUploadedPgImage(uploadedImage.getPublicId());
             } else {
                 org.slf4j.LoggerFactory.getLogger(PGService.class)
@@ -1546,7 +1784,7 @@ if (!owner.isActive()) {
             throw ex;
         }
 
-        // Delete old image ONLY after DB save and only if no other listing or upload record references it.
+        // Delete old image ONLY after DB transaction commits and only if no other listing or upload record references it.
         if (cloudinaryService != null && unassignedImageUploadRepository != null && isSafePgAssetPublicId(existingImage.getPublicId())) {
             try {
                 if (!pgRepository.existsByImagesPublicId(existingImage.getPublicId())
@@ -1560,6 +1798,8 @@ if (!owner.isActive()) {
             }
         }
 
-        return "Image replaced successfully.";
+        return resetToPending
+                ? "Image replaced successfully. Waiting for admin approval."
+                : "Image replaced successfully.";
     }
 }

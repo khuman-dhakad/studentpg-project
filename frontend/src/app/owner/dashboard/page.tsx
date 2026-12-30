@@ -5,6 +5,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { Plus, Home, CheckCircle2, Clock, Info } from 'lucide-react';
 import { ROUTES } from '@/constants/routes';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
+import { appendExpectedVersion } from '@/lib/pgVersion';
 import { OwnerListingCard } from '@/components/owner/OwnerListingCard';
 import { HouseIllustration } from '@/components/owner/HouseIllustration';
 import { useSessionQuery } from '@/features/auth/api/authApi';
@@ -14,6 +15,7 @@ export default function OwnerDashboardPage() {
   const [listings, setListings] = useState<PG[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'ALL' | 'APPROVED' | 'PENDING' | 'REJECTED'>('ALL');
   const [showAll, setShowAll] = useState(false);
 
@@ -64,17 +66,37 @@ export default function OwnerDashboardPage() {
     return filteredListings.slice(0, 6);
   }, [filteredListings, showAll]);
 
-  const handleDeleteListing = async (id: string) => {
+  const handleDeleteListing = async (id: string, version?: number | null) => {
+    setActionError(null);
     try {
-      const response = await fetch(BACKEND_ENDPOINTS.PGS.BY_ID(id), { method: 'DELETE' });
+      const response = await fetch(
+        appendExpectedVersion(BACKEND_ENDPOINTS.PGS.BY_ID(id), version),
+        { method: 'DELETE', credentials: 'include' }
+      );
       if (response.ok) {
         setListings((current) => current.filter((item) => item.id !== id));
-      } else {
-        alert('Failed to delete listing. Please try again.');
+        return;
       }
+
+      let message = 'Failed to delete listing. Please try again.';
+      try {
+        const errData = (await response.json()) as { message?: string };
+        if (errData?.message) {
+          message = errData.message;
+        }
+      } catch {
+        // Response may not contain JSON.
+      }
+
+      if (response.status === 409) {
+        await loadListings();
+        setActionError(`${message} Your listings have been refreshed.`);
+        return;
+      }
+      setActionError(message);
     } catch (err) {
       console.error('Delete listing error:', err);
-      alert('An error occurred while deleting the listing.');
+      setActionError('An error occurred while deleting the listing.');
     }
   };
 
@@ -89,6 +111,23 @@ export default function OwnerDashboardPage() {
           Manage your PG listings easily
         </p>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Dismiss error"
+            className="shrink-0 text-rose-500 hover:text-rose-800"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* WELCOME BANNER (Section 3.C) */}
       <div className="relative overflow-hidden rounded-[20px] sm:rounded-[24px] bg-[#e8f8f2] border border-emerald-100/70 p-4 sm:p-5 shadow-xs">

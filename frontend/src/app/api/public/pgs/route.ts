@@ -8,6 +8,7 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
 
+    const q = searchParams.get('q')?.trim();
     const city = searchParams.get('city')?.trim();
     const maxRent = searchParams.get('maxRent');
     const minRent = searchParams.get('minRent');
@@ -34,6 +35,7 @@ export async function GET(request: NextRequest) {
       direction,
     });
 
+    if (q) query.set('q', q);
     if (city) query.set('city', city);
     if (maxRent) query.set('maxRent', maxRent);
     if (minRent) query.set('minRent', minRent);
@@ -47,9 +49,11 @@ export async function GET(request: NextRequest) {
     if (ac) query.set('ac', ac);
     if (powerBackup) query.set('powerBackup', powerBackup);
 
-    const endpoint = hasStructuredFilters
-      ? `${BACKEND_ENDPOINTS.STUDENT.FILTER}?${query.toString()}`
-      : `${BACKEND_ENDPOINTS.STUDENT.PGS}?${query.toString()}`;
+    const endpoint = q
+      ? `${BACKEND_ENDPOINTS.SEARCH.TEXT}?${query.toString()}`
+      : hasStructuredFilters
+        ? `${BACKEND_ENDPOINTS.STUDENT.FILTER}?${query.toString()}`
+        : `${BACKEND_ENDPOINTS.STUDENT.PGS}?${query.toString()}`;
 
     const properties = await backendClient.get<PagedResponse<PG>>(endpoint);
     return NextResponse.json(properties);

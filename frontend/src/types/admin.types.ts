@@ -39,6 +39,7 @@ export interface RecentActivityItem {
 
 export interface PendingPGItem {
   id: string;
+  version?: number | null;
   pgName: string;
   ownerName: string;
   locality: string;

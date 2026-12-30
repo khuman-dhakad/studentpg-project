@@ -2,6 +2,7 @@ package com.studentpg.modules.admin.service;
 
 import com.studentpg.common.exception.ConflictException;
 import com.studentpg.common.exception.ResourceNotFoundException;
+import com.studentpg.common.util.PGVersionToken;
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.entity.VerificationStatus;
@@ -11,6 +12,7 @@ import com.studentpg.modules.pg.entity.PG;
 import com.studentpg.modules.pg.entity.PGImage;
 import com.studentpg.modules.pg.repository.PGRepository;
 import com.studentpg.modules.pg.repository.UnassignedImageUploadRepository;
+import com.studentpg.modules.pg.service.FeaturedPgLockService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,15 +20,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -44,11 +52,29 @@ class AdminModerationAndCrudTest {
     @Mock
     private UnassignedImageUploadRepository unassignedImageUploadRepository;
 
+    @Mock
+    private MongoTemplate mongoTemplate;
+
+    @Mock
+    private FeaturedPgLockService featuredPgLockService;
+
     private AdminService adminService;
 
     @BeforeEach
     void setUp() {
-        adminService = new AdminService(pgRepository, ownerRepository, cloudinaryService, null, unassignedImageUploadRepository);
+        lenient().when(featuredPgLockService.executeInFeaturedTransaction(any()))
+                .thenAnswer(inv -> {
+                    Function<MongoTemplate, Object> fn = inv.getArgument(0);
+                    return fn.apply(mongoTemplate);
+                });
+        adminService = new AdminService(
+                pgRepository,
+                ownerRepository,
+                cloudinaryService,
+                mongoTemplate,
+                unassignedImageUploadRepository,
+                featuredPgLockService
+        );
         TestingAuthenticationToken auth = new TestingAuthenticationToken("admin@studentpg.in", "pw", "ROLE_ADMIN");
         auth.setAuthenticated(true);
         SecurityContextHolder.getContext().setAuthentication(auth);
@@ -64,14 +90,18 @@ class AdminModerationAndCrudTest {
     void setFeaturedEnforcesMaxSixCap() {
         PG pg = new PG();
         pg.setId("pg-7");
+        pg.setOwnerId("owner-1");
+        pg.setApprovalStatus(ApprovalStatus.APPROVED);
+        pg.setPublished(true);
         pg.setFeatured(false);
-        when(pgRepository.findById("pg-7")).thenReturn(Optional.of(pg));
-        when(pgRepository.countByIsFeaturedTrue()).thenReturn(6L);
+        pg.setVersion(1L);
+        when(mongoTemplate.findById("pg-7", PG.class)).thenReturn(pg);
+        when(featuredPgLockService.countFeatured(mongoTemplate)).thenReturn(6L);
 
-        assertThatThrownBy(() -> adminService.setFeatured("pg-7", true))
+        assertThatThrownBy(() -> adminService.setFeatured("pg-7", true, PGVersionToken.Expectation.numeric(1L)))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("Maximum 6 featured PGs");
-        verify(pgRepository, never()).save(any());
+        verify(mongoTemplate, never()).findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(PG.class));
     }
 
     @Test
@@ -80,12 +110,18 @@ class AdminModerationAndCrudTest {
         PG pg = new PG();
         pg.setId("pg-1");
         pg.setFeatured(true);
-        when(pgRepository.findById("pg-1")).thenReturn(Optional.of(pg));
-        when(pgRepository.save(pg)).thenReturn(pg);
+        pg.setVersion(2L);
+        PG updated = new PG();
+        updated.setId("pg-1");
+        updated.setFeatured(false);
+        updated.setVersion(3L);
+        when(mongoTemplate.findById("pg-1", PG.class)).thenReturn(pg);
+        when(mongoTemplate.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(PG.class)))
+                .thenReturn(updated);
 
-        PG result = adminService.setFeatured("pg-1", false);
+        PG result = adminService.setFeatured("pg-1", false, PGVersionToken.Expectation.numeric(2L));
         assertThat(result.isFeatured()).isFalse();
-        verify(pgRepository).save(pg);
+        verify(mongoTemplate).findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(PG.class));
     }
 
     @Test
@@ -94,17 +130,18 @@ class AdminModerationAndCrudTest {
         PG pg = new PG();
         pg.setId("pg-pending");
         pg.setApprovalStatus(ApprovalStatus.PENDING);
-        when(pgRepository.findById("pg-pending")).thenReturn(Optional.of(pg));
+        pg.setVersion(0L);
+        when(mongoTemplate.findById("pg-pending", PG.class)).thenReturn(pg);
 
-        assertThatThrownBy(() -> adminService.setPublished("pg-pending", true))
+        assertThatThrownBy(() -> adminService.setPublished("pg-pending", true, PGVersionToken.Expectation.numeric(0L)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Only approved PG listings can be published.");
     }
 
     @Test
-    @DisplayName("Rejecting a PG requires a non-blank reason and unpublishes the listing")
+    @DisplayName("Rejecting a PG requires a non-blank reason, unpublishes, and clears featured flags")
     void rejectPGRequiresReasonAndSavesRejectionData() {
-        assertThatThrownBy(() -> adminService.rejectPG("pg-1", "   "))
+        assertThatThrownBy(() -> adminService.rejectPG("pg-1", "   ", PGVersionToken.Expectation.numeric(0L)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Rejection reason is required.");
 
@@ -112,32 +149,41 @@ class AdminModerationAndCrudTest {
         pg.setId("pg-1");
         pg.setApprovalStatus(ApprovalStatus.PENDING);
         pg.setPublished(true);
-        when(pgRepository.findById("pg-1")).thenReturn(Optional.of(pg));
+        pg.setFeatured(true);
+        pg.setVersion(0L);
+        when(mongoTemplate.findById("pg-1", PG.class)).thenReturn(pg);
+        when(mongoTemplate.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(PG.class)))
+                .thenReturn(pg);
 
-        String res = adminService.rejectPG("pg-1", "Blurry room photographs");
+        String res = adminService.rejectPG("pg-1", "Blurry room photographs", PGVersionToken.Expectation.numeric(0L));
         assertThat(res).isEqualTo("PG rejected successfully");
-        assertThat(pg.getApprovalStatus()).isEqualTo(ApprovalStatus.REJECTED);
-        assertThat(pg.isPublished()).isFalse();
-        assertThat(pg.getRejectionReason()).isEqualTo("Blurry room photographs");
-        verify(pgRepository).save(pg);
+        org.mockito.ArgumentCaptor<Update> updateCaptor = org.mockito.ArgumentCaptor.forClass(Update.class);
+        verify(mongoTemplate).findAndModify(any(Query.class), updateCaptor.capture(), any(FindAndModifyOptions.class), eq(PG.class));
+        assertThat(updateCaptor.getValue().getUpdateObject().get("$set").toString())
+                .contains("approvalStatus=REJECTED")
+                .contains("published=false")
+                .contains("isFeatured=false")
+                .contains("rejectionReason=Blurry room photographs");
     }
 
     @Test
-    @DisplayName("Admin deletePG deletes Cloudinary images before deleting document (BUG-018)")
+    @DisplayName("Admin deletePG deletes Cloudinary images only after DB removal (BUG-018)")
     void deletePGCleansUpCloudinaryAssets() throws Exception {
         PG pg = new PG();
         pg.setId("pg-del");
+        pg.setVersion(1L);
         pg.setImages(List.of(
                 new PGImage("studentpg/img1", "https://cdn/1.jpg"),
                 new PGImage("studentpg/img2", "https://cdn/2.jpg")
         ));
-        when(pgRepository.findById("pg-del")).thenReturn(Optional.of(pg));
+        when(mongoTemplate.findById("pg-del", PG.class)).thenReturn(pg);
+        when(mongoTemplate.findAndRemove(any(Query.class), eq(PG.class))).thenReturn(pg);
 
-        String res = adminService.deletePG("pg-del");
+        String res = adminService.deletePG("pg-del", "1");
         assertThat(res).isEqualTo("PG deleted successfully.");
+        verify(mongoTemplate).findAndRemove(any(Query.class), eq(PG.class));
         verify(cloudinaryService).deleteImage("studentpg/img1");
         verify(cloudinaryService).deleteImage("studentpg/img2");
-        verify(pgRepository).delete(pg);
     }
 
     @Test

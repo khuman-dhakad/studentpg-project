@@ -24,7 +24,7 @@ import type { PG } from '@/types/pg.types';
 
 interface OwnerListingCardProps {
   pg: PG;
-  onDelete: (id: string) => void;
+  onDelete: (id: string, version?: number | null) => void;
 }
 
 export function OwnerListingCard({ pg, onDelete }: OwnerListingCardProps) {
@@ -117,7 +117,7 @@ export function OwnerListingCard({ pg, onDelete }: OwnerListingCardProps) {
               event.preventDefault();
               event.stopPropagation();
               if (window.confirm(`Are you sure you want to delete "${pg.pgName}"?`)) {
-                onDelete(pg.id);
+                onDelete(pg.id, pg.version);
               }
             }}
             aria-label={`Delete listing ${pg.pgName}`}
@@ -181,7 +181,7 @@ export function OwnerListingCard({ pg, onDelete }: OwnerListingCardProps) {
                       onClick={() => {
                         setIsMenuOpen(false);
                         if (window.confirm(`Are you sure you want to delete "${pg.pgName}"?`)) {
-                          onDelete(pg.id);
+                          onDelete(pg.id, pg.version);
                         }
                       }}
                       className="flex w-full items-center gap-2 px-3 py-2 text-rose-600 hover:bg-rose-50 transition-colors"
@@ -261,7 +261,7 @@ export function OwnerListingCard({ pg, onDelete }: OwnerListingCardProps) {
               type="button"
               onClick={() => {
                 if (window.confirm(`Are you sure you want to delete "${pg.pgName}"?`)) {
-                  onDelete(pg.id);
+                  onDelete(pg.id, pg.version);
                 }
               }}
               className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 text-xs font-bold text-rose-700 transition-colors shrink-0 cursor-pointer"

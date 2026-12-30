@@ -94,6 +94,7 @@ class Batch1MediaAndKycSafetyTest {
     @Mock private MongoTemplate mongoTemplate;
     @Mock private JwtService jwtService;
     @Mock private PasswordEncoder passwordEncoder;
+    @Mock private com.studentpg.modules.pg.service.FeaturedPgLockService featuredPgLockService;
 
     private PGService pgService;
     private OwnerService ownerService;
@@ -101,10 +102,15 @@ class Batch1MediaAndKycSafetyTest {
 
     @BeforeEach
     void setUp() {
-        pgService = new PGService(pgRepository, ownerRepository, cloudinaryService, unassignedRepo);
+        lenient().when(featuredPgLockService.executeInFeaturedTransaction(any()))
+                .thenAnswer(inv -> {
+                    java.util.function.Function<MongoTemplate, Object> fn = inv.getArgument(0);
+                    return fn.apply(mongoTemplate);
+                });
+        pgService = new PGService(pgRepository, ownerRepository, cloudinaryService, unassignedRepo, mongoTemplate, featuredPgLockService);
         ownerService = new OwnerService(ownerRepository, adminRepository, jwtService, cloudinaryService,
                 mock(com.studentpg.infrastructure.email.EmailService.class), passwordEncoder, mongoTemplate);
-        adminService = new AdminService(pgRepository, ownerRepository, cloudinaryService, mongoTemplate, unassignedRepo);
+        adminService = new AdminService(pgRepository, ownerRepository, cloudinaryService, mongoTemplate, unassignedRepo, featuredPgLockService);
     }
 
     @AfterEach
@@ -437,23 +443,24 @@ class Batch1MediaAndKycSafetyTest {
         existing.setId("pg-1");
         existing.setOwnerId("owner-a");
         when(pgRepository.findById("pg-1")).thenReturn(Optional.of(existing));
+        when(mongoTemplate.findById("pg-1", PG.class)).thenReturn(existing);
         when(cloudinaryService.getCloudName()).thenReturn(CLOUD_NAME);
         when(cloudinaryService.uploadImageWithMetadata(any())).thenReturn(uploadedMeta("new-1"));
-        when(pgRepository.save(any(PG.class))).thenThrow(new DataAccessResourceFailureException("socket timeout"));
+        when(mongoTemplate.save(any(PG.class))).thenThrow(new DataAccessResourceFailureException("socket timeout"));
 
         MockMultipartFile file = new MockMultipartFile("images", "room.png", "image/png", validPng());
-        assertThatThrownBy(() -> pgService.uploadImages("pg-1", new org.springframework.web.multipart.MultipartFile[]{file}))
+        assertThatThrownBy(() -> pgService.uploadImages("pg-1", new org.springframework.web.multipart.MultipartFile[]{file}, "legacy"))
                 .isInstanceOf(DataAccessResourceFailureException.class);
         verify(cloudinaryService, never()).deleteImage(anyString());
 
-        assertThatThrownBy(() -> pgService.replaceImage("pg-1", "studentpg/e1", file))
+        assertThatThrownBy(() -> pgService.replaceImage("pg-1", "studentpg/e1", file, "legacy"))
                 .isInstanceOf(DataAccessResourceFailureException.class);
         verify(cloudinaryService, never()).deleteImage(anyString());
     }
 
     @Test
     void uploadImagesSkipsCleanupWhenUnassignedRepoMissingOrAssetReferenced() throws Exception {
-        PGService withoutRepo = new PGService(pgRepository, ownerRepository, cloudinaryService);
+        PGService withoutRepo = new PGService(pgRepository, ownerRepository, cloudinaryService, null, mongoTemplate, featuredPgLockService);
         authenticate("owner-a", "a@example.com");
         PG existing = basePg(List.of(validImg("e1")));
         existing.setId("pg-2");
@@ -465,7 +472,7 @@ class Batch1MediaAndKycSafetyTest {
                 .thenThrow(new IOException("second failed"));
 
         MockMultipartFile file = new MockMultipartFile("images", "room.png", "image/png", validPng());
-        assertThatThrownBy(() -> withoutRepo.uploadImages("pg-2", new org.springframework.web.multipart.MultipartFile[]{file, file}))
+        assertThatThrownBy(() -> withoutRepo.uploadImages("pg-2", new org.springframework.web.multipart.MultipartFile[]{file, file}, "legacy"))
                 .isInstanceOf(IOException.class);
         verify(cloudinaryService, never()).deleteImage(anyString());
     }
@@ -481,22 +488,23 @@ class Batch1MediaAndKycSafetyTest {
         existing.setOwnerId("owner-a");
         existing.setApprovalStatus(ApprovalStatus.APPROVED);
         when(pgRepository.findById("pg-1")).thenReturn(Optional.of(existing));
-        when(pgRepository.save(any(PG.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(mongoTemplate.findById("pg-1", PG.class)).thenReturn(existing);
+        when(mongoTemplate.save(any(PG.class))).thenAnswer(inv -> inv.getArgument(0));
 
         PG unchangedUpdate = basePg(List.of(
                 new PGImage("legacy_1", "/areas/mp-nagar.jpg"),
                 new PGImage("legacy_2", "/areas/arera-colony.jpg"),
                 new PGImage("legacy_3", "/areas/kolar-road.jpg")
         ));
-        pgService.updatePG("pg-1", unchangedUpdate);
-        verify(pgRepository).save(existing);
+        pgService.updatePG("pg-1", unchangedUpdate, "legacy");
+        verify(mongoTemplate).save(existing);
 
         PG tamperedUrl = basePg(List.of(
                 new PGImage("legacy_1", "https://evil.example/hijack.jpg"),
                 new PGImage("legacy_2", "/areas/arera-colony.jpg"),
                 new PGImage("legacy_3", "/areas/kolar-road.jpg")
         ));
-        assertThatThrownBy(() -> pgService.updatePG("pg-1", tamperedUrl))
+        assertThatThrownBy(() -> pgService.updatePG("pg-1", tamperedUrl, "legacy"))
                 .isInstanceOf(AccessDeniedException.class);
     }
 
@@ -529,8 +537,8 @@ class Batch1MediaAndKycSafetyTest {
         PG existing = basePg(List.of(new PGImage("legacy_1", "/areas/mp-nagar.jpg")));
         existing.setId("pg-edit");
         existing.setVersion(2L);
-        when(pgRepository.findById("pg-edit")).thenReturn(Optional.of(existing));
-        when(pgRepository.save(existing)).thenReturn(existing);
+        when(mongoTemplate.findById("pg-edit", PG.class)).thenReturn(existing);
+        when(mongoTemplate.save(existing)).thenReturn(existing);
         PG editReq = basePg(List.of(new PGImage("legacy_1", "/areas/mp-nagar.jpg")));
         editReq.setVersion(2L);
         assertThat(adminService.updatePG("pg-edit", editReq).getId()).isEqualTo("pg-edit");
@@ -547,13 +555,15 @@ class Batch1MediaAndKycSafetyTest {
         assertThatThrownBy(() -> adminService.updatePG("pg-edit", missingVerAdminEdit))
                 .isInstanceOf(ConflictException.class);
 
-        // Legacy PG with null version accepts null version edit
+        // Legacy PG with null version rejects omitted version and requires explicit "legacy" token
         PG legacyNullVer = basePg(List.of(new PGImage("legacy_1", "/areas/mp-nagar.jpg")));
         legacyNullVer.setId("pg-legacy-null");
         legacyNullVer.setVersion(null);
-        when(pgRepository.findById("pg-legacy-null")).thenReturn(Optional.of(legacyNullVer));
-        when(pgRepository.save(legacyNullVer)).thenReturn(legacyNullVer);
-        assertThat(adminService.updatePG("pg-legacy-null", missingVerAdminEdit).getId()).isEqualTo("pg-legacy-null");
+        when(mongoTemplate.findById("pg-legacy-null", PG.class)).thenReturn(legacyNullVer);
+        when(mongoTemplate.save(legacyNullVer)).thenReturn(legacyNullVer);
+        assertThatThrownBy(() -> adminService.updatePG("pg-legacy-null", missingVerAdminEdit))
+                .isInstanceOf(ConflictException.class);
+        assertThat(adminService.updatePG("pg-legacy-null", missingVerAdminEdit, "legacy").getId()).isEqualTo("pg-legacy-null");
     }
 
     @Test
@@ -587,28 +597,29 @@ class Batch1MediaAndKycSafetyTest {
         existing.setOwnerId("owner-a");
         existing.setVersion(1L);
         when(pgRepository.findById("pg-del-1")).thenReturn(Optional.of(existing));
-        org.mockito.Mockito.doThrow(new org.springframework.dao.OptimisticLockingFailureException("stale"))
-                .when(pgRepository).delete(existing);
+        when(mongoTemplate.findById("pg-del-1", PG.class)).thenReturn(existing);
+        when(mongoTemplate.findAndRemove(any(Query.class), eq(PG.class)))
+                .thenThrow(new org.springframework.dao.OptimisticLockingFailureException("stale"));
 
-        assertThatThrownBy(() -> pgService.deletePG("pg-del-1"))
+        assertThatThrownBy(() -> pgService.deletePG("pg-del-1", "1"))
                 .isInstanceOf(org.springframework.dao.OptimisticLockingFailureException.class);
         verifyNoInteractions(cloudinaryService);
 
         authenticateAdmin("admin@studentpg.in");
-        org.mockito.Mockito.doThrow(new DataAccessResourceFailureException("db down"))
-                .when(pgRepository).delete(existing);
-        assertThatThrownBy(() -> adminService.deletePG("pg-del-1"))
+        when(mongoTemplate.findAndRemove(any(Query.class), eq(PG.class)))
+                .thenThrow(new DataAccessResourceFailureException("db down"));
+        assertThatThrownBy(() -> adminService.deletePG("pg-del-1", "1"))
                 .isInstanceOf(DataAccessResourceFailureException.class);
         verifyNoInteractions(cloudinaryService);
 
-        org.mockito.Mockito.doNothing().when(pgRepository).delete(existing);
+        doReturn(existing).when(mongoTemplate).findAndRemove(any(Query.class), eq(PG.class));
         when(pgRepository.existsByImagesPublicId("studentpg/d1")).thenReturn(false);
         when(pgRepository.existsByImagesPublicId("studentpg/d2")).thenReturn(false);
         when(unassignedRepo.findByPublicId("studentpg/d1"))
                 .thenReturn(Optional.of(new UnassignedImageUpload("studentpg/d1", "owner-a", Instant.now())));
         when(unassignedRepo.findByPublicId("studentpg/d2")).thenReturn(Optional.empty());
 
-        adminService.deletePG("pg-del-1");
+        adminService.deletePG("pg-del-1", "1");
         verify(cloudinaryService, never()).deleteImage("studentpg/d1");
         verify(cloudinaryService).deleteImage("studentpg/d2");
     }
@@ -1033,15 +1044,16 @@ class Batch1MediaAndKycSafetyTest {
     @Test
     void adminDeletePGSkipsCloudinaryCleanupWhenUnassignedRepoMissing() throws Exception {
         AdminService noUploadRepoAdminService =
-                new AdminService(pgRepository, ownerRepository, cloudinaryService, mongoTemplate, null);
+                new AdminService(pgRepository, ownerRepository, cloudinaryService, mongoTemplate, null, featuredPgLockService);
         PG pg = basePg(List.of(validImg("adm-1"), validImg("adm-2"), validImg("adm-3")));
         pg.setId("pg-no-repo");
-        when(pgRepository.findById("pg-no-repo")).thenReturn(Optional.of(pg));
+        when(mongoTemplate.findById("pg-no-repo", PG.class)).thenReturn(pg);
+        when(mongoTemplate.findAndRemove(any(Query.class), eq(PG.class))).thenReturn(pg);
 
-        String result = noUploadRepoAdminService.deletePG("pg-no-repo");
+        String result = noUploadRepoAdminService.deletePG("pg-no-repo", "legacy");
 
         assertThat(result).isEqualTo("PG deleted successfully.");
-        verify(pgRepository).delete(pg);
+        verify(mongoTemplate).findAndRemove(any(Query.class), eq(PG.class));
         verify(cloudinaryService, never()).deleteImage(anyString());
         verify(pgRepository, never()).existsByImagesPublicId(anyString());
     }

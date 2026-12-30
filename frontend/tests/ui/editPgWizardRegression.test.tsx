@@ -171,12 +171,15 @@ describe('EditPGPage wizard button identity and submit guard', () => {
 
     const putCalls = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT');
     expect(putCalls).toHaveLength(1);
+    expect(String(putCalls[0][0])).toContain('expectedVersion=legacy');
     const sentBody = JSON.parse(String(putCalls[0][1]?.body)) as {
       images: Array<{ publicId: string; url: string }>;
       version?: number;
+      roomType?: string;
     };
     expect(sentBody.images).toEqual(legacyImages);
     expect(sentBody.version).toBeUndefined();
+    expect(sentBody.roomType).toBe('DOUBLE');
   });
 
   it('handles 409 stale edit conflict and reloads the latest listing on user action', async () => {

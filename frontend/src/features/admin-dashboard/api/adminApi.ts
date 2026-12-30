@@ -38,10 +38,11 @@ export const adminApi = baseApi.injectEndpoints({
         Array.isArray(response) ? response : response?.content ?? [],
       providesTags: [CACHE_TAGS.ADMIN_PENDING, CACHE_TAGS.ADMIN_STATS],
     }),
-    approvePg: builder.mutation<{ message: string }, string>({
-      query: (id) => ({
+    approvePg: builder.mutation<{ message: string }, { id: string; expectedVersion: number | 'legacy' }>({
+      query: ({ id, expectedVersion }) => ({
         url: BACKEND_ENDPOINTS.ADMIN.APPROVE_PG(id),
         method: 'PATCH',
+        body: { expectedVersion },
       }),
       invalidatesTags: [
         CACHE_TAGS.ADMIN_PENDING,
@@ -49,11 +50,11 @@ export const adminApi = baseApi.injectEndpoints({
         CACHE_TAGS.PUBLIC_PGS,
       ],
     }),
-    rejectPg: builder.mutation<{ message: string }, { id: string; reason: string }>({
-      query: ({ id, reason }) => ({
+    rejectPg: builder.mutation<{ message: string }, { id: string; reason: string; expectedVersion: number | 'legacy' }>({
+      query: ({ id, reason, expectedVersion }) => ({
         url: BACKEND_ENDPOINTS.ADMIN.REJECT_PG(id),
         method: 'PATCH',
-        body: { reason },
+        body: { reason, expectedVersion },
       }),
       invalidatesTags: [
         CACHE_TAGS.ADMIN_PENDING,

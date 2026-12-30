@@ -46,6 +46,7 @@ public record AdminDashboardOverviewResponse(
 
     public record PendingPGItem(
             String id,
+            Long version,
             String pgName,
             String ownerName,
             String locality,
