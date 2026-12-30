@@ -5,12 +5,14 @@ import com.studentpg.modules.auth.dto.response.AuthLoginResult;
 import com.studentpg.modules.auth.dto.response.LoginResponse;
 import com.studentpg.modules.auth.service.AuthService;
 import com.studentpg.modules.owner.dto.response.OwnerProfileResponse;
+import com.studentpg.security.csrf.CsrfTokenService;
+import com.studentpg.security.util.AuthCookieHelper;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
@@ -20,7 +22,6 @@ import org.springframework.security.core.GrantedAuthority;
 
 import org.springframework.web.bind.annotation.*;
 
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -30,316 +31,109 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AuthController {
 
-
-    private static final String ACCESS_TOKEN_COOKIE =
-            "access_token";
-
-
     private final AuthService authService;
+    private final AuthCookieHelper authCookieHelper;
+    private final CsrfTokenService csrfTokenService;
 
+    @GetMapping("/csrf")
+    public ResponseEntity<Map<String, String>> issueCsrfToken(HttpServletRequest request) {
+        String csrfToken = csrfTokenService.issueToken(request);
+        ResponseCookie csrfCookie = authCookieHelper.buildCsrfCookie(csrfToken);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, csrfCookie.toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .header("X-Content-Type-Options", "nosniff")
+                .header("X-Frame-Options", "DENY")
+                .body(Map.of("csrfToken", csrfToken));
+    }
 
-    @Value("${app.cookie.secure:false}")
-    private boolean secureCookie;
+    @PostMapping("/login")
+    public ResponseEntity<LoginResponse> login(
+            @Valid @RequestBody LoginRequest request
+    ) {
+        AuthLoginResult result = authService.login(request);
 
-    @Value("${app.cookie.domain:}")
-     private String cookieDomain;
+        ResponseCookie accessCookie = authCookieHelper.buildAccessTokenCookie(result.accessToken());
+        String csrfToken = csrfTokenService.issueTokenForSession(result.accessToken());
+        ResponseCookie csrfCookie = authCookieHelper.buildCsrfCookie(csrfToken);
 
+        LoginResponse response = new LoginResponse(
+                "Login successful",
+                result.email(),
+                result.role()
+        );
 
-    @Value("${app.cookie.same-site:Lax}")
-    private String sameSite;
-
-
-    @Value("${jwt.expiration}")
-    private long jwtExpiration;
-
-
-    /*
-     * =====================================================
-     * LOGIN
-     * =====================================================
-     *
-     * POST /api/auth/login
-     *
-     */
-
-@PostMapping("/login")
-public ResponseEntity<LoginResponse> login(
-
-        @Valid
-        @RequestBody
-        LoginRequest request
-
-) {
-
-    AuthLoginResult result =
-            authService.login(request);
-
-
-ResponseCookie.ResponseCookieBuilder cookieBuilder =
-        ResponseCookie.from(
-                ACCESS_TOKEN_COOKIE,
-                result.accessToken()
-        )
-        .httpOnly(true)
-        .secure(secureCookie)
-        .sameSite(sameSite)
-        .path("/")
-        .maxAge(Duration.ofMillis(jwtExpiration));
-
-if (!cookieDomain.isBlank()) {
-
-    cookieBuilder.domain(cookieDomain);
-}
-
-ResponseCookie accessCookie =
-        cookieBuilder.build();
-        
-
-
-    LoginResponse response =
-
-            new LoginResponse(
-
-                    "Login successful",
-
-                    result.email(),
-
-                    result.role()
-
-            );
-
-
-    return ResponseEntity
-
-            .ok()
-
-            .header( HttpHeaders.SET_COOKIE,  accessCookie.toString()            )
-             .header(HttpHeaders.CACHE_CONTROL, "no-store")
-
-        .header(HttpHeaders.PRAGMA, "no-cache")
-         .header(
-                "X-Content-Type-Options",
-                "nosniff"
-        )
-        .header(
-                "X-Frame-Options",
-                "DENY"
-        )
-
-            .body(response);
-}
-
-    /*
-     * =====================================================
-     * CURRENT SESSION
-     * =====================================================
-     *
-     * GET /api/auth/session
-     *
-     */
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, accessCookie.toString())
+                .header(HttpHeaders.SET_COOKIE, csrfCookie.toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .header("X-Content-Type-Options", "nosniff")
+                .header("X-Frame-Options", "DENY")
+                .body(response);
+    }
 
     @GetMapping("/session")
     public ResponseEntity<Map<String, Object>> getSession(
-
             Authentication authentication
-
     ) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            Map<String, Object> response = new LinkedHashMap<>();
+            response.put("isAuthenticated", false);
+            response.put("user", null);
+            response.put("profile", null);
 
-
-        /*
-         * =================================================
-         * NOT AUTHENTICATED
-         * =================================================
-         */
-
-        if (
-
-                authentication == null
-
-                        || !authentication.isAuthenticated()
-
-        ) {
-
-
-            Map<String, Object> response =
-                    new LinkedHashMap<>();
-
-
-            response.put(
-                    "isAuthenticated",
-                    false
-            );
-
-
-            response.put(
-                    "user",
-                    null
-            );
-
-
-            response.put(
-                    "profile",
-                    null
-            );
-
-
-            return ResponseEntity.ok(response);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .header(HttpHeaders.PRAGMA, "no-cache")
+                    .header("X-Content-Type-Options", "nosniff")
+                    .body(response);
         }
 
+        String email = authentication.getName();
+        String role = authentication.getAuthorities()
+                .stream()
+                .findFirst()
+                .map(GrantedAuthority::getAuthority)
+                .orElse("ROLE_USER");
 
-        /*
-         * =================================================
-         * AUTHENTICATED USER
-         * =================================================
-         */
-
-        String email =
-                authentication.getName();
-
-
-        String role =
-
-                authentication
-
-                        .getAuthorities()
-
-                        .stream()
-
-                        .findFirst()
-
-                        .map(
-                                GrantedAuthority::getAuthority
-                        )
-
-                        .orElse("ROLE_USER");
-
-
-        if (
-
-                role.startsWith("ROLE_")
-
-        ) {
-
-            role =
-                    role.substring(
-                            "ROLE_".length()
-                    );
+        if (role.startsWith("ROLE_")) {
+            role = role.substring("ROLE_".length());
         }
 
+        Map<String, Object> user = new LinkedHashMap<>();
+        user.put("email", email);
+        user.put("role", role);
 
-        /*
-         * =================================================
-         * USER OBJECT
-         * =================================================
-         */
-
-        Map<String, Object> user =
-                new LinkedHashMap<>();
-
-
-        user.put(
-                "email",
-                email
-        );
-
-
-        user.put(
-                "role",
-                role
-        );
-
-
-        /*
-         * =================================================
-         * FINAL RESPONSE
-         * =================================================
-         */
-
-        Map<String, Object> response =
-                new LinkedHashMap<>();
-
-
-        response.put(
-                "isAuthenticated",
-                true
-        );
-
-
-        response.put(
-                "user",
-                user
-        );
-
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("isAuthenticated", true);
+        response.put("user", user);
 
         OwnerProfileResponse profile = "OWNER".equals(role)
                 ? authService.getOwnerProfile(email)
                 : null;
-
         response.put("profile", profile);
 
-
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(response);
     }
-
-
-    /*
-     * =====================================================
-     * LOGOUT
-     * =====================================================
-     *
-     * POST /api/auth/logout
-     *
-     */
 
     @PostMapping("/logout")
     public ResponseEntity<Map<String, String>> logout() {
+        ResponseCookie deleteAccessCookie = authCookieHelper.clearAccessTokenCookie();
+        ResponseCookie deleteCsrfCookie = authCookieHelper.clearCsrfCookie();
 
-ResponseCookie.ResponseCookieBuilder cookieBuilder =
-        ResponseCookie.from(
-                ACCESS_TOKEN_COOKIE,
-                ""
-        )
-        .httpOnly(true)
-        .secure(secureCookie)
-        .sameSite(sameSite)
-        .path("/")
-        .maxAge(0);
-
-if (!cookieDomain.isBlank()) {
-
-    cookieBuilder.domain(cookieDomain);
-}
-
-ResponseCookie deleteCookie =
-        cookieBuilder.build();
-
-
-        return ResponseEntity
-
-                .ok()
-
-                .header(
-                        HttpHeaders.SET_COOKIE,
-                        deleteCookie.toString()
-                )
-                .header(HttpHeaders.CACHE_CONTROL,"no-store")
-                .header(HttpHeaders.PRAGMA,"no-cache")  
-                  .header(
-                "X-Content-Type-Options",
-                "nosniff"
-        )
-        .header(
-                "X-Frame-Options",
-                "DENY"
-        )
-
-                .body(
-
-                        Map.of(
-                                "message",
-                                "Logout successful"
-                        )
-
-                );
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, deleteAccessCookie.toString())
+                .header(HttpHeaders.SET_COOKIE, deleteCsrfCookie.toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .header("X-Content-Type-Options", "nosniff")
+                .header("X-Frame-Options", "DENY")
+                .body(Map.of("message", "Logout successful"));
     }
 }

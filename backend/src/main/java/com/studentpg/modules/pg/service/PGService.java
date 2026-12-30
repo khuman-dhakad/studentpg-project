@@ -1015,7 +1015,7 @@ public class PGService {
             throw new SecurityException("Account is disabled.");
         }
         if (!com.studentpg.common.util.ImageValidator.isValidImage(image)) {
-            throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.");
+            throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 3.7 MB are allowed.");
         }
         if (unassignedImageUploadRepository == null) {
             throw new org.springframework.security.access.AccessDeniedException("Image ownership tracking is unavailable.");
@@ -1408,10 +1408,17 @@ public class PGService {
             throw new IllegalArgumentException("A PG can have a maximum of 10 images.");
         }
 
-        // Validate ALL files before uploading any asset.
+        // Validate ALL files and aggregate request size before uploading any asset.
+        long totalImageBytes = 0L;
         for (MultipartFile image : images) {
+            if (image != null) {
+                totalImageBytes += image.getSize();
+                if (totalImageBytes > com.studentpg.common.util.ImageValidator.MAX_IMAGE_SIZE) {
+                    throw new IllegalArgumentException("Total image upload size must be 3.7 MB or smaller per request.");
+                }
+            }
             if (!com.studentpg.common.util.ImageValidator.isValidImage(image)) {
-                throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.");
+                throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 3.7 MB are allowed.");
             }
         }
 
@@ -1726,7 +1733,7 @@ public class PGService {
             throw new ResourceNotFoundException("Image not found.");
         }
         if (!com.studentpg.common.util.ImageValidator.isValidImage(newImage)) {
-            throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.");
+            throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 3.7 MB are allowed.");
         }
 
         // Upload new asset strictly OUTSIDE the retryable MongoDB transaction.

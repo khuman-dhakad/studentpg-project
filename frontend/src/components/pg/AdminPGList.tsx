@@ -3,6 +3,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import type { PG, PropertyType } from '@/types/pg.types';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
+import { fetchWithCsrf } from '@/lib/csrfClient';
 import { appendExpectedVersion, toJsonExpectedVersion } from '@/lib/pgVersion';
 import { PGDetailsModal } from './PGDetailsModal';
 
@@ -147,9 +148,8 @@ export function AdminPGList({
     setError(null);
     setActionState({ id: pg.id, type: 'approve' });
     try {
-      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.APPROVE_PG(pg.id), {
+      const response = await fetchWithCsrf(BACKEND_ENDPOINTS.ADMIN.APPROVE_PG(pg.id), {
         method: 'PUT',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ expectedVersion: toJsonExpectedVersion(pg.version) }),
       });
@@ -187,9 +187,8 @@ export function AdminPGList({
     setError(null);
     setActionState({ id: rejectingTarget.id, type: 'reject' });
     try {
-      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.REJECT_PG(rejectingTarget.id), {
+      const response = await fetchWithCsrf(BACKEND_ENDPOINTS.ADMIN.REJECT_PG(rejectingTarget.id), {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           reason: trimmedReason,
@@ -222,9 +221,8 @@ export function AdminPGList({
     setError(null);
     setActionState({ id: pg.id, type: 'publish' });
     try {
-      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.PUBLISH_PG(pg.id), {
+      const response = await fetchWithCsrf(BACKEND_ENDPOINTS.ADMIN.PUBLISH_PG(pg.id), {
         method: 'PATCH',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           published: nextPublished,
@@ -259,9 +257,8 @@ export function AdminPGList({
     setError(null);
     setActionState({ id: pg.id, type: 'featured' });
     try {
-      const response = await fetch(BACKEND_ENDPOINTS.ADMIN.FEATURED_PG(pg.id), {
+      const response = await fetchWithCsrf(BACKEND_ENDPOINTS.ADMIN.FEATURED_PG(pg.id), {
         method: 'PATCH',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           featured: nextFeatured,
@@ -290,11 +287,10 @@ export function AdminPGList({
     setError(null);
     setActionState({ id: pg.id, type: 'delete' });
     try {
-      const response = await fetch(
+      const response = await fetchWithCsrf(
         appendExpectedVersion(BACKEND_ENDPOINTS.ADMIN.BY_ID(pg.id), pg.version),
         {
           method: 'DELETE',
-          credentials: 'include',
         }
       );
       if (!response.ok) {
@@ -378,13 +374,12 @@ export function AdminPGList({
         isFeatured: editingPg?.isFeatured ?? false,
         published: editingPg?.published ?? true,
       };
-      const response = await fetch(
+      const response = await fetchWithCsrf(
         isEdit
           ? appendExpectedVersion(BACKEND_ENDPOINTS.ADMIN.BY_ID(editingPg.id), editingPg.version)
           : BACKEND_ENDPOINTS.ADMIN.PGS,
         {
           method: isEdit ? 'PUT' : 'POST',
-          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         }

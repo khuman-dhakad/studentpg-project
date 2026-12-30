@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { Check, Download, ShieldCheck, X } from 'lucide-react';
-import { BACKEND_API_URL } from '@/constants/config';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
+import { fetchWithCsrf } from '@/lib/csrfClient';
 
 type VerificationRecord = {
   ownerId: string;
@@ -42,7 +42,7 @@ export function OwnerVerificationQueue() {
     try {
       const requestedStatuses = status === 'ALL' ? ['PENDING', 'VERIFIED', 'REJECTED'] : [status];
       const records = await Promise.all(requestedStatuses.map(async (requestedStatus) => {
-        const response = await fetch(`${BACKEND_API_URL}${BACKEND_ENDPOINTS.ADMIN.OWNER_VERIFICATIONS}?status=${requestedStatus}`, { credentials: 'include', cache: 'no-store' });
+        const response = await fetch(`${BACKEND_ENDPOINTS.ADMIN.OWNER_VERIFICATIONS}?status=${requestedStatus}`, { credentials: 'same-origin', cache: 'no-store' });
         if (!response.ok) throw new Error('Unable to load owner verifications.');
         return { status: requestedStatus, records: await response.json() as VerificationRecord[] };
       }));
@@ -79,8 +79,8 @@ export function OwnerVerificationQueue() {
       const payload = action === 'reject'
         ? { reason, expectedDocumentRef: item.documentRef }
         : { expectedDocumentRef: item.documentRef };
-      const response = await fetch(`${BACKEND_API_URL}${action === 'approve' ? BACKEND_ENDPOINTS.ADMIN.APPROVE_OWNER_VERIFICATION(item.ownerId) : BACKEND_ENDPOINTS.ADMIN.REJECT_OWNER_VERIFICATION(item.ownerId)}`, {
-        method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+      const response = await fetchWithCsrf(action === 'approve' ? BACKEND_ENDPOINTS.ADMIN.APPROVE_OWNER_VERIFICATION(item.ownerId) : BACKEND_ENDPOINTS.ADMIN.REJECT_OWNER_VERIFICATION(item.ownerId), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
@@ -116,7 +116,7 @@ export function OwnerVerificationQueue() {
 
   const openDocument = async (id: string, documentRef?: string) => {
     const query = documentRef ? `?documentRef=${encodeURIComponent(documentRef)}` : '';
-    const response = await fetch(`${BACKEND_API_URL}${BACKEND_ENDPOINTS.ADMIN.OWNER_VERIFICATION_DOCUMENT(id)}${query}`, { credentials: 'include' });
+    const response = await fetch(`${BACKEND_ENDPOINTS.ADMIN.OWNER_VERIFICATION_DOCUMENT(id)}${query}`, { credentials: 'same-origin', cache: 'no-store' });
     if (response.status === 409) {
       await load(selectedStatus ?? 'PENDING', true);
       setError('This verification document has changed. The queue has been refreshed; please review the current document.');

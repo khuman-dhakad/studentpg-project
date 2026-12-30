@@ -5,7 +5,7 @@ import Image from 'next/image';
 import { Phone, Mail, MapPin, Send, ChevronDown, ChevronUp, Lock } from 'lucide-react';
 import { BackButton } from '@/components/common/BackButton';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
-import { BACKEND_API_URL } from '@/constants/config';
+import { fetchWithCsrf } from '@/lib/csrfClient';
 import { useEffect } from 'react';
 
 export default function ContactUsPage() {
@@ -49,8 +49,7 @@ export default function ContactUsPage() {
       // server-side rate limiting is enforced by the backend; we intentionally avoid a browser-only per-student counter.
       const payload = { ...formData, captchaToken, captchaAnswer: userCaptcha };
 
-      const contactUrl = `${BACKEND_API_URL.replace(/\/+$/, '')}${BACKEND_ENDPOINTS.APP_API.CONTACT}`;
-      const res = await fetch(contactUrl, {
+      const res = await fetchWithCsrf(BACKEND_ENDPOINTS.APP_API.CONTACT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -81,8 +80,10 @@ export default function ContactUsPage() {
 
   const fetchCaptcha = async () => {
     try {
-      const captchaUrl = `${BACKEND_API_URL.replace(/\/+$/, '')}${BACKEND_ENDPOINTS.APP_API.CAPTCHA}`;
-      const res = await fetch(captchaUrl);
+      const res = await fetch(BACKEND_ENDPOINTS.APP_API.CAPTCHA, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
       if (!res.ok) return;
       const data = await res.json();
       setCaptchaQuestion(data.question_ || data.question || '');

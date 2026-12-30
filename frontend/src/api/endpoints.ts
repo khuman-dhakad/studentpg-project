@@ -10,6 +10,7 @@ export const BACKEND_ENDPOINTS = {
    * ========================================================= */
 
   AUTH: {
+    CSRF: "/api/auth/csrf",
     LOGIN: "/api/auth/login",
     LOGOUT: "/api/auth/logout",
     SESSION: "/api/auth/session",

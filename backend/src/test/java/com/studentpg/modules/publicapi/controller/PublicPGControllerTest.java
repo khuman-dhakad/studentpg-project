@@ -35,6 +35,12 @@ class PublicPGControllerTest {
     @MockBean
     private CustomUserDetailsService customUserDetailsService;
 
+    @MockBean
+    private com.studentpg.security.csrf.CsrfTokenService csrfTokenService;
+
+    @MockBean
+    private com.studentpg.security.util.ClientIpResolver clientIpResolver;
+
     @Test
     void getPublicPG_returnsOk() throws Exception {
         PGDetailsResponse resp = new PGDetailsResponse();

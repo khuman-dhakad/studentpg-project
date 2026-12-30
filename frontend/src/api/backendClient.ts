@@ -1,6 +1,7 @@
 import { ApiError } from '@/errors/ApiError';
 import { ERROR_MESSAGES } from '@/errors/errorMessages';
 import { SERVER_BACKEND_API_URL } from '@/constants/config';
+import { applyTrustedProxyHeaders } from '@/lib/proxySecurity';
 
 
 /* =========================================================
@@ -126,6 +127,8 @@ async function parseResponse<T>(
         ERROR_MESSAGES.GENERIC_ERROR,
 
         response.status,
+        undefined,
+        response.headers.get('retry-after') || undefined,
       );
     }
 
@@ -151,6 +154,8 @@ try {
   throw new ApiError(
     ERROR_MESSAGES.GENERIC_ERROR,
     response.status,
+    undefined,
+    response.headers.get('retry-after') || undefined,
   );
 }
 
@@ -165,6 +170,7 @@ if (!response.ok) {
     response.status,
 
     errorPayload.errors,
+    response.headers.get('retry-after') || undefined,
   );
 }
 
@@ -205,34 +211,28 @@ export const backendClient = {
 
 
     /*
-     * Forward client IP headers from incoming request if running on server.
+     * Attach server-to-server proxy auth secret + single validated X-Client-IP
+     * and forward browser Origin/Referer/Sec-Fetch-Site/X-CSRF-Token/Cookie.
+     * Never blindly relay raw X-Forwarded-For, X-Real-IP, or Forwarded headers.
      */
-    if (typeof window === 'undefined' && !headers.has('X-Forwarded-For')) {
+    if (typeof window === 'undefined') {
       try {
         const { headers: getHeaders } = await import('next/headers');
         const incomingHeaders = await getHeaders();
-        const forwardedFor = incomingHeaders.get('x-forwarded-for');
-        const realIp = incomingHeaders.get('x-real-ip');
-        if (forwardedFor) {
-          headers.set('X-Forwarded-For', forwardedFor);
-        } else if (realIp) {
-          headers.set('X-Forwarded-For', realIp);
-        }
+        applyTrustedProxyHeaders(incomingHeaders, headers);
       } catch {
         // Outside Next.js request context (e.g. during static build or unit test)
       }
     }
 
     /*
-     * Authentication
+     * Authentication (prefer forwarding access_token cookie; only attach Bearer
+     * when caller explicitly supplies a token such as SSR session validation).
      */
-
-    if (activeToken) {
-
-      headers.set(
-        'Authorization',
-        `Bearer ${activeToken}`,
-      );
+    if (options.token) {
+      headers.set('Authorization', `Bearer ${options.token}`);
+    } else if (activeToken && !headers.has('cookie')) {
+      headers.set('Authorization', `Bearer ${activeToken}`);
     }
 
 
@@ -274,7 +274,6 @@ export const backendClient = {
       const fetchInit: RequestInit = {
         ...fetchOptions,
         headers,
-        credentials: 'include',
       };
       if (options.cache) {
         fetchInit.cache = options.cache;
@@ -402,14 +401,55 @@ export const backendClient = {
   async postWithSetCookie<T>(
     endpoint: string,
     body?: unknown,
+    options?: Omit<RequestOptions, 'method' | 'body' | 'onSetCookies'>,
   ): Promise<{ data: T; setCookies: string[] }> {
     let setCookies: string[] = [];
     const data = await this.post<T>(endpoint, body, {
+      ...options,
       onSetCookies: (values) => {
         setCookies = values;
       },
     });
     return { data, setCookies };
+  },
+
+  async requestRaw(
+    endpoint: string,
+    options: RequestOptions = {},
+  ): Promise<Response> {
+    const activeToken = await resolveAuthToken(options.token);
+    const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+    const url = `${NORMALIZED_BACKEND_URL}${normalizedEndpoint}`;
+    const headers = new Headers(options.headers);
+
+    if (typeof window === 'undefined') {
+      try {
+        const { headers: getHeaders } = await import('next/headers');
+        const incomingHeaders = await getHeaders();
+        applyTrustedProxyHeaders(incomingHeaders, headers);
+      } catch {
+        // Outside Next.js request context
+      }
+    }
+
+    if (options.token) {
+      headers.set('Authorization', `Bearer ${options.token}`);
+    } else if (activeToken && !headers.has('cookie')) {
+      headers.set('Authorization', `Bearer ${activeToken}`);
+    }
+
+    const { onSetCookies, ...fetchOptions } = options;
+    const response = await fetch(url, {
+      ...fetchOptions,
+      headers,
+      cache: 'no-store',
+    });
+
+    if (onSetCookies) {
+      onSetCookies(extractSetCookies(response));
+    }
+
+    return response;
   },
 
 

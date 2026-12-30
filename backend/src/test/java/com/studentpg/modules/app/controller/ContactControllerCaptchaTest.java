@@ -16,6 +16,7 @@ import com.studentpg.infrastructure.email.EmailService;
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import org.springframework.data.mongodb.core.MongoTemplate;
 
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
@@ -34,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(ContactController.class)
 @AutoConfigureMockMvc(addFilters = false)
 @ActiveProfiles("test")
+@Import(com.studentpg.security.util.ClientIpResolver.class)
 @TestPropertySource(properties = "app.captcha.secret=test-secret")
 class ContactControllerCaptchaTest {
 
@@ -57,6 +59,9 @@ class ContactControllerCaptchaTest {
 
         @MockBean
         private CloudinaryService cloudinaryService;
+
+        @MockBean
+        private com.studentpg.security.csrf.CsrfTokenService csrfTokenService;
 
     @Test
     void captchaEndpoint_shouldReturnQuestionAndToken() throws Exception {

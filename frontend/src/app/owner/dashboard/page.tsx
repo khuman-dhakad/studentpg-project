@@ -6,6 +6,7 @@ import { Plus, Home, CheckCircle2, Clock, Info } from 'lucide-react';
 import { ROUTES } from '@/constants/routes';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
 import { appendExpectedVersion } from '@/lib/pgVersion';
+import { fetchWithCsrf } from '@/lib/csrfClient';
 import { OwnerListingCard } from '@/components/owner/OwnerListingCard';
 import { HouseIllustration } from '@/components/owner/HouseIllustration';
 import { useSessionQuery } from '@/features/auth/api/authApi';
@@ -69,9 +70,9 @@ export default function OwnerDashboardPage() {
   const handleDeleteListing = async (id: string, version?: number | null) => {
     setActionError(null);
     try {
-      const response = await fetch(
+      const response = await fetchWithCsrf(
         appendExpectedVersion(BACKEND_ENDPOINTS.PGS.BY_ID(id), version),
-        { method: 'DELETE', credentials: 'include' }
+        { method: 'DELETE' }
       );
       if (response.ok) {
         setListings((current) => current.filter((item) => item.id !== id));

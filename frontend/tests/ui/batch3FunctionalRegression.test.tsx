@@ -190,6 +190,7 @@ describe('Batch 3 helpers, API proxies, locality filter, and 409 conflict UI', (
       new Response(JSON.stringify({ message: 'This listing was updated by another request.' }), { status: 409 })
     );
     vi.stubGlobal('fetch', fetchMock);
+    document.cookie = 'csrf_token=test-csrf-token-for-ui-regression; path=/';
 
     await act(async () => {
       root.render(
@@ -241,6 +242,7 @@ describe('Batch 3 helpers, API proxies, locality filter, and 409 conflict UI', (
       return new Response(JSON.stringify({ content: [makePg({ id: 'pg-del', version: 3 })] }), { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
+    document.cookie = 'csrf_token=test-csrf-token-for-ui-regression; path=/';
 
     await act(async () => {
       root.render(<OwnerDashboardPage />);

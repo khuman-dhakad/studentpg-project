@@ -23,6 +23,15 @@ vi.mock('@/api/backendClient', () => ({
   },
 }));
 
+const TEST_CSRF = '0123456789abcdef0123456789abcdef.1900000000.sig';
+const csrfHeaders = (extra: Record<string, string> = {}) => ({
+  origin: 'http://localhost:3000',
+  'sec-fetch-site': 'same-origin',
+  cookie: `csrf_token=${TEST_CSRF}`,
+  'X-CSRF-Token': TEST_CSRF,
+  ...extra,
+});
+
 describe('Batch 3 Next.js API proxy forwarding', () => {
   beforeEach(() => {
     backendGet.mockReset();
@@ -42,6 +51,7 @@ describe('Batch 3 Next.js API proxy forwarding', () => {
     await ownerPgPut(
       new NextRequest('http://localhost:3000/api/owner/pgs/pg-1?expectedVersion=0', {
         method: 'PUT',
+        headers: csrfHeaders(),
         body: JSON.stringify({ pgName: 'A' }),
       }),
       { params: Promise.resolve({ id: 'pg-1' }) }
@@ -50,7 +60,10 @@ describe('Batch 3 Next.js API proxy forwarding', () => {
 
     backendDelete.mockResolvedValue({ message: 'deleted' });
     await ownerPgDelete(
-      new NextRequest('http://localhost:3000/api/owner/pgs/pg-1?expectedVersion=legacy', { method: 'DELETE' }),
+      new NextRequest('http://localhost:3000/api/owner/pgs/pg-1?expectedVersion=legacy', {
+        method: 'DELETE',
+        headers: csrfHeaders(),
+      }),
       { params: Promise.resolve({ id: 'pg-1' }) }
     );
     expect(backendDelete).toHaveBeenCalledWith('/api/owner/pgs/pg-1?expectedVersion=legacy');
@@ -60,7 +73,11 @@ describe('Batch 3 Next.js API proxy forwarding', () => {
     fd.append('expectedVersion', '0');
     fd.append('image', new Blob(['png'], { type: 'image/png' }), 'a.png');
     await ownerImagesPut(
-      new NextRequest('http://localhost:3000/api/owner/pgs/pg-1/images', { method: 'PUT', body: fd }),
+      new NextRequest('http://localhost:3000/api/owner/pgs/pg-1/images', {
+        method: 'PUT',
+        headers: csrfHeaders(),
+        body: fd,
+      }),
       { params: Promise.resolve({ id: 'pg-1' }) }
     );
     expect(backendPut).toHaveBeenCalledWith('/api/owner/pgs/pg-1/images', expect.any(FormData));
@@ -68,6 +85,7 @@ describe('Batch 3 Next.js API proxy forwarding', () => {
     await ownerImagesDelete(
       new NextRequest('http://localhost:3000/api/owner/pgs/pg-1/images?publicId=studentpg%2Fa&expectedVersion=0', {
         method: 'DELETE',
+        headers: csrfHeaders(),
       }),
       { params: Promise.resolve({ id: 'pg-1' }) }
     );
@@ -76,6 +94,7 @@ describe('Batch 3 Next.js API proxy forwarding', () => {
     await approvePgPut(
       new NextRequest('http://localhost:3000/api/admin/pgs/pg-1/approve', {
         method: 'PUT',
+        headers: csrfHeaders(),
         body: JSON.stringify({ expectedVersion: 0 }),
       }),
       { params: Promise.resolve({ id: 'pg-1' }) }
@@ -86,6 +105,7 @@ describe('Batch 3 Next.js API proxy forwarding', () => {
     await rejectPgPost(
       new NextRequest('http://localhost:3000/api/admin/pgs/pg-1/reject', {
         method: 'POST',
+        headers: csrfHeaders(),
         body: JSON.stringify({ reason: 'Blurry photos', expectedVersion: 'legacy' }),
       }),
       { params: Promise.resolve({ id: 'pg-1' }) }
@@ -100,7 +120,7 @@ describe('Batch 3 Next.js API proxy forwarding', () => {
     const res = await ownerImagesPut(
       new NextRequest('http://localhost:3000/api/owner/pgs/pg-1/images', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: csrfHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ publicId: 'studentpg/a' }),
       }),
       { params: Promise.resolve({ id: 'pg-1' }) }

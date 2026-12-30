@@ -18,13 +18,17 @@ services:
       - ADMIN_EMAIL=${ADMIN_EMAIL}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-https://studentpg.in,https://www.studentpg.in}
+      - CSRF_ALLOWED_ORIGINS=${CSRF_ALLOWED_ORIGINS:-https://studentpg.in,https://www.studentpg.in}
       - FRONTEND_URL=${FRONTEND_URL:-https://studentpg.in}
       - COOKIE_SECURE=${COOKIE_SECURE:-true}
-      - COOKIE_SAME_SITE=${COOKIE_SAME_SITE:-None}
+      - COOKIE_SAME_SITE=${COOKIE_SAME_SITE:-Lax}
       - COOKIE_DOMAIN=${COOKIE_DOMAIN:-}
       - MONGO_AUTO_INDEX=${MONGO_AUTO_INDEX:-false}
       - CAPTCHA_SECRET=${CAPTCHA_SECRET}
       - OTP_HMAC_SECRET=${OTP_HMAC_SECRET}
+      - CSRF_HMAC_SECRET=${CSRF_HMAC_SECRET}
+      - INTERNAL_PROXY_SECRET=${INTERNAL_PROXY_SECRET}
+      - APP_RATE_LIMIT_TRUSTED_PROXIES=${APP_RATE_LIMIT_TRUSTED_PROXIES:-127.0.0.1/32,::1/128}
       - BREVO_API_KEY=${BREVO_API_KEY:-}
       - BREVO_SENDER_EMAIL=${BREVO_SENDER_EMAIL:-}
       - BREVO_SENDER_NAME=${BREVO_SENDER_NAME:-StudentPG}
@@ -41,16 +45,20 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-      args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://studentpg.in}
     container_name: studentpg-frontend
     restart: unless-stopped
     environment:
       - NODE_ENV=production
       - JWT_SECRET=${JWT_SECRET}
-      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-https://studentpg.in}
+      - INTERNAL_PROXY_SECRET=${INTERNAL_PROXY_SECRET}
+      - TRUST_X_REAL_IP=true
+      - APP_ALLOWED_ORIGINS=${APP_ALLOWED_ORIGINS:-https://studentpg.in,https://www.studentpg.in}
       - BACKEND_INTERNAL_URL=http://backend:8080
+      - COOKIE_SECURE=${COOKIE_SECURE:-true}
+      - COOKIE_SAME_SITE=${COOKIE_SAME_SITE:-Lax}
+      - COOKIE_DOMAIN=${COOKIE_DOMAIN:-}
       - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-https://studentpg.in}
+      - NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL:-https://studentpg.in}
     depends_on:
       backend:
         condition: service_healthy

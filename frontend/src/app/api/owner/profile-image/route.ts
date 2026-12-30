@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendClient } from '@/api/backendClient';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
+import {
+  MAX_UPLOAD_REQUEST_BYTES,
+  NO_STORE_HEADERS,
+  proxyErrorResponse,
+  readBoundedFormData,
+  validateProxyMutation,
+} from '@/lib/proxySecurity';
 
 interface BackendMessageResponse {
   success?: boolean;
@@ -17,29 +24,47 @@ function extractMessage(result: unknown, fallback: string): string {
 }
 
 export async function POST(request: NextRequest) {
-  try {
-    const contentType = request.headers.get('content-type') || '';
-    if (!contentType.toLowerCase().includes('multipart/form-data')) {
-      return NextResponse.json(
-        { success: false, status: 415, message: 'Multipart form-data with image file is required.' },
-        { status: 415 }
-      );
-    }
+  const securityError = validateProxyMutation(request, {
+    maxBodyBytes: MAX_UPLOAD_REQUEST_BYTES,
+  });
+  if (securityError) return securityError;
 
-    const formData = await request.formData();
+  const parsed = await readBoundedFormData(request, MAX_UPLOAD_REQUEST_BYTES);
+  if ('error' in parsed) return parsed.error;
+
+  try {
     const result = await backendClient.post<BackendMessageResponse | string>(
       BACKEND_ENDPOINTS.OWNERS.PROFILE_IMAGE,
-      formData
+      parsed.formData
     );
-    return NextResponse.json({
-      success: true,
-      message: extractMessage(result, 'Profile image updated successfully.'),
-    });
-  } catch (error: unknown) {
-    const err = error as { status?: number; message?: string };
     return NextResponse.json(
-      { success: false, status: err.status || 400, message: err.message || 'Profile image upload failed.' },
-      { status: err.status || 400 }
+      {
+        success: true,
+        message: extractMessage(result, 'Profile image updated successfully.'),
+      },
+      { headers: NO_STORE_HEADERS }
     );
+  } catch (error: unknown) {
+    return proxyErrorResponse(error, 'Profile image upload failed.', 400);
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  const securityError = validateProxyMutation(request);
+  if (securityError) return securityError;
+
+  try {
+    const result = await backendClient.delete<BackendMessageResponse | string>(
+      BACKEND_ENDPOINTS.OWNERS.PROFILE_IMAGE
+    );
+    return NextResponse.json(
+      {
+        success: true,
+        message: extractMessage(result, 'Profile image removed successfully.'),
+      },
+      { headers: NO_STORE_HEADERS }
+    );
+  } catch (error: unknown) {
+    return proxyErrorResponse(error, 'Failed to remove profile image.', 400);
   }
 }

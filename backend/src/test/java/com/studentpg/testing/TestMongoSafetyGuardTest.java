@@ -34,6 +34,12 @@ class TestMongoSafetyGuardTest {
     @MockBean
     private CustomUserDetailsService customUserDetailsService;
 
+    @MockBean
+    private com.studentpg.security.csrf.CsrfTokenService csrfTokenService;
+
+    @MockBean
+    private com.studentpg.security.util.ClientIpResolver clientIpResolver;
+
     @Test
     @DisplayName("Active Spring test context resolves strictly to local loopback MongoDB URI")
     void testContextUsesOnlyLoopbackMongoUri() {

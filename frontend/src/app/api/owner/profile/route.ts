@@ -2,27 +2,25 @@ import { NextRequest, NextResponse } from 'next/server';
 import { backendClient } from '@/api/backendClient';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
 import { OwnerProfile } from '@/types/owner.types';
+import {
+  NO_STORE_HEADERS,
+  proxyErrorResponse,
+  validateProxyMutation,
+} from '@/lib/proxySecurity';
 
-/**
- * Retrieves the currently logged-in owner's profile info.
- */
 export async function GET() {
   try {
     const profile = await backendClient.get<OwnerProfile>(BACKEND_ENDPOINTS.OWNERS.PROFILE);
-    return NextResponse.json(profile);
+    return NextResponse.json(profile, { headers: NO_STORE_HEADERS });
   } catch (error: unknown) {
-    const err = error as { status?: number; message?: string };
-    return NextResponse.json(
-      { status: err.status || 500, message: err.message || 'Failed to fetch owner profile.' },
-      { status: err.status || 500 }
-    );
+    return proxyErrorResponse(error, 'Failed to fetch owner profile.', 500);
   }
 }
 
-/**
- * Updates the owner's personal profile information.
- */
 export async function PUT(request: NextRequest) {
+  const securityError = validateProxyMutation(request);
+  if (securityError) return securityError;
+
   try {
     const body = await request.json();
     const result = await backendClient.put<string | { success?: boolean; message?: string }>(
@@ -33,12 +31,8 @@ export async function PUT(request: NextRequest) {
       typeof result === 'string'
         ? result
         : result?.message || 'Profile updated successfully.';
-    return NextResponse.json({ success: true, message });
+    return NextResponse.json({ success: true, message }, { headers: NO_STORE_HEADERS });
   } catch (error: unknown) {
-    const err = error as { status?: number; message?: string; errors?: unknown };
-    return NextResponse.json(
-      { success: false, status: err.status || 400, message: err.message || 'Profile modification rejected.', errors: err.errors },
-      { status: err.status || 400 }
-    );
+    return proxyErrorResponse(error, 'Profile modification rejected.', 400);
   }
 }

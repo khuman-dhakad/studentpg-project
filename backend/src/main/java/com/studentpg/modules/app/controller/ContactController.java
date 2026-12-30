@@ -4,6 +4,7 @@ import com.studentpg.common.response.MessageResponse;
 import com.studentpg.common.util.ImageValidator;
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import com.studentpg.modules.pg.entity.PGImage;
+import com.studentpg.security.util.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -57,6 +58,7 @@ public class ContactController {
     private final MongoTemplate mongoTemplate;
     private final CloudinaryService cloudinaryService;
     private final com.studentpg.infrastructure.email.EmailService emailService;
+    private final ClientIpResolver clientIpResolver;
 
     @Value("${app.captcha.secret}")
     private String captchaSecret;
@@ -65,13 +67,24 @@ public class ContactController {
     private String supportEmail;
 
     public ContactController(
+            MongoTemplate mongoTemplate,
+            CloudinaryService cloudinaryService,
+            com.studentpg.infrastructure.email.EmailService emailService
+    ) {
+        this(mongoTemplate, cloudinaryService, emailService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ContactController(
             @org.springframework.beans.factory.annotation.Autowired(required = false) MongoTemplate mongoTemplate,
             @org.springframework.beans.factory.annotation.Autowired(required = false) CloudinaryService cloudinaryService,
-            @org.springframework.beans.factory.annotation.Autowired(required = false) com.studentpg.infrastructure.email.EmailService emailService
+            @org.springframework.beans.factory.annotation.Autowired(required = false) com.studentpg.infrastructure.email.EmailService emailService,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) ClientIpResolver clientIpResolver
     ) {
         this.mongoTemplate = mongoTemplate;
         this.cloudinaryService = cloudinaryService;
         this.emailService = emailService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @PostConstruct
@@ -137,11 +150,14 @@ public class ContactController {
             mongoTemplate.save(captchaDoc, CAPTCHA_COLLECTION);
         }
 
-        return ResponseEntity.ok(Map.of(
-                "question", question,
-                "token", token,
-                "expiresAt", expiresAt
-        ));
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(org.springframework.http.HttpHeaders.PRAGMA, "no-cache")
+                .body(Map.of(
+                        "question", question,
+                        "token", token,
+                        "expiresAt", expiresAt
+                ));
     }
 
     @PostMapping("/contact")
@@ -236,16 +252,34 @@ public class ContactController {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new MessageResponse(false, "A maximum of 5 images can be uploaded."));
         }
 
+        // Enforce per-file and aggregate 3.7 MB cap BEFORE reading/decoding any image bytes.
+        long totalImageBytes = 0L;
+        if (req.getImages() != null) {
+            for (MultipartFile img : req.getImages()) {
+                if (img == null || img.isEmpty()) continue;
+                if (img.getSize() > ImageValidator.MAX_IMAGE_SIZE) {
+                    return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                            .body(new MessageResponse(false, "Each image must be 3.7 MB or smaller."));
+                }
+                totalImageBytes += img.getSize();
+                if (totalImageBytes > ImageValidator.MAX_IMAGE_SIZE) {
+                    return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                            .body(new MessageResponse(false, "Total uploaded images must be 3.7 MB or smaller per request."));
+                }
+            }
+            for (MultipartFile img : req.getImages()) {
+                if (img == null || img.isEmpty()) continue;
+                if (!ImageValidator.isValidImage(img)) {
+                    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                            .body(new MessageResponse(false, "Only valid image files (JPG, PNG, WEBP, GIF) are allowed."));
+                }
+            }
+        }
+
         List<String> uploadedImageUrls = new ArrayList<>();
         if (req.getImages() != null) {
             for (MultipartFile img : req.getImages()) {
                 if (img == null || img.isEmpty()) continue;
-                if (!ImageValidator.isValidImage(img)) {
-                    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new MessageResponse(false, "Only valid image files (JPG, PNG, WEBP, GIF) are allowed."));
-                }
-                if (img.getSize() > 5L * 1024 * 1024) {
-                    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new MessageResponse(false, "Each image must be smaller than 5MB."));
-                }
                 try {
                     if (cloudinaryService != null) {
                         PGImage uploaded = cloudinaryService.uploadIssueImage(img);
@@ -441,12 +475,12 @@ public class ContactController {
     }
 
     private String clientIp(HttpServletRequest req) {
-        // SECURITY FIX: Use ONLY Spring's processed remote address
-        // Spring Security's forward-headers-strategy=framework validates X-Forwarded-* headers
-        // from trusted proxies ONLY, preventing IP spoofing via direct header injection.
-        // Do NOT trust raw X-Forwarded-For or X-Real-IP headers without Spring validation.
-        String remoteAddr = req.getRemoteAddr();
-        return (remoteAddr == null || remoteAddr.isBlank()) ? "unknown" : remoteAddr;
+        // Resolve strictly via ClientIpResolver (proxy secret or explicit trusted CIDRs; zero DNS).
+        if (clientIpResolver != null) {
+            return clientIpResolver.resolveClientIp(req);
+        }
+        ClientIpResolver.ParsedIp parsed = ClientIpResolver.parseIpLiteral(req.getRemoteAddr());
+        return parsed != null ? parsed.canonical() : "unknown";
     }
 
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})

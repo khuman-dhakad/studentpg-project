@@ -87,10 +87,7 @@ export const ownerApi = baseApi.injectEndpoints({
 
     updateAvatar: builder.mutation<
       UpdateAvatarResponse,
-      {
-        publicId: string;
-        url: string;
-      }
+      FormData
     >({
       query: (body) => ({
         url: BACKEND_ENDPOINTS.OWNERS.PROFILE_IMAGE,

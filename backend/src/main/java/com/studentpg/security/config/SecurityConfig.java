@@ -1,5 +1,6 @@
 package com.studentpg.security.config;
 
+import com.studentpg.security.csrf.CsrfProtectionFilter;
 import com.studentpg.security.filter.AuthRateLimitingFilter;
 import com.studentpg.security.filter.JwtAuthenticationFilter;
 import com.studentpg.security.userdetails.CustomUserDetailsService;
@@ -33,12 +34,16 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final AuthRateLimitingFilter authRateLimitingFilter;
+    private final CsrfProtectionFilter csrfProtectionFilter;
 
     @Value("${app.cors.allowed-origins:http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001}")
     private String allowedOrigins;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        // Spring's default synchronizer-token CSRF is replaced by CsrfProtectionFilter,
+        // which enforces Sec-Fetch-Site, exact Origin/Referer, and HMAC-signed session-bound
+        // CSRF tokens on every POST/PUT/PATCH/DELETE with zero broad or Bearer exemptions.
         http.csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -52,6 +57,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/logout", "/api/auth/session").permitAll()
                         .requestMatchers("/api/owners/register", "/api/owners/verify-registration", "/api/owners/resend-registration-otp", "/api/owners/forgot-password", "/api/owners/reset-password", "/api/owners/send-otp", "/api/owners/request-otp").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/contact", "/api/report-issue").permitAll()
@@ -71,6 +77,7 @@ public class SecurityConfig {
                     response.getWriter().write("{\"success\":false,\"status\":401,\"message\":\"Authentication required\"}");
                 }))
                 .addFilterBefore(authRateLimitingFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(csrfProtectionFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
@@ -95,13 +102,15 @@ public class SecurityConfig {
                 .map(String::trim)
                 .filter(value -> !value.isBlank())
                 .toList();
-        configuration.setAllowedOriginPatterns(origins.isEmpty()
+        configuration.setAllowedOrigins(origins.isEmpty()
             ? List.of("http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3001", "http://127.0.0.1:3001")
             : origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("*"));
-        configuration.setExposedHeaders(List.of("X-Document-Ref"));
-        configuration.setAllowCredentials(true);
+        configuration.setAllowedHeaders(List.of("Content-Type", "Accept", "Authorization", "X-CSRF-Token", "X-Requested-With"));
+        configuration.setExposedHeaders(List.of("X-Document-Ref", "Retry-After"));
+        // Option B routes browser API calls same-origin through Next.js proxies, so
+        // cross-origin credentialed browser cookies are intentionally disallowed.
+        configuration.setAllowCredentials(false);
         configuration.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

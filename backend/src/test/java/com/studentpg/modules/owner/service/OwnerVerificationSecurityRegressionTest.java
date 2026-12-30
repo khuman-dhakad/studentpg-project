@@ -221,7 +221,7 @@ class OwnerVerificationSecurityRegressionTest {
         }
 
         @Test
-        @DisplayName("submitVerification rejects files exceeding 5MB limit")
+        @DisplayName("submitVerification rejects files exceeding 3.7MB limit")
         void submitVerificationRejectsOversizedFiles() {
             Owner owner = new Owner();
             owner.setId("owner-123");
@@ -237,14 +237,14 @@ class OwnerVerificationSecurityRegressionTest {
             request.setDocumentType("AADHAAR");
             request.setDocumentNumber("123456789012");
 
-            // Mock file with size 5MB + 1 byte
-            byte[] oversizedBytes = new byte[5 * 1024 * 1024 + 1];
+            // Mock file with size 3.7MB (3,900,000 bytes) + 1 byte (fits 4MB proxy body cap)
+            byte[] oversizedBytes = new byte[3_900_000 + 1];
             MockMultipartFile file = new MockMultipartFile(
                     "document", "large.pdf", "application/pdf", oversizedBytes);
 
             assertThatThrownBy(() -> ownerService.submitVerification(request, file))
                     .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessageContaining("5 MB or smaller");
+                    .hasMessageContaining("3.7 MB or smaller");
 
             verifyNoInteractions(cloudinaryService);
         }

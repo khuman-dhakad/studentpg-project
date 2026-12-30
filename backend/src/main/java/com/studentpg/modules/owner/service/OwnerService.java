@@ -82,7 +82,7 @@ public class OwnerService {
             "Unable to complete registration right now. Please try again.";
     static final String REGISTRATION_AMBIGUOUS_COMMIT_MESSAGE =
             "Unable to confirm registration right now. Please try logging in or registering again.";
-    private static final long MAX_VERIFICATION_DOCUMENT_BYTES = 5L * 1024 * 1024;
+    private static final long MAX_VERIFICATION_DOCUMENT_BYTES = 3_900_000L;
 
     public record RegistrationResult(String message, String challengeId) {}
     public record VerificationResult(boolean success, String message, Owner createdOwner) {}
@@ -698,7 +698,7 @@ public class OwnerService {
                         throw new IllegalArgumentException("A verification document is required.");
                 }
                 if (document.getSize() > MAX_VERIFICATION_DOCUMENT_BYTES) {
-                        throw new IllegalArgumentException("Verification document must be 5 MB or smaller.");
+                        throw new IllegalArgumentException("Verification document must be 3.7 MB or smaller.");
                 }
 
                 String contentType = document.getContentType();
@@ -1311,7 +1311,7 @@ public class OwnerService {
     ) throws IOException {
 
         if (!com.studentpg.common.util.ImageValidator.isValidImage(image)) {
-            throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 5MB are allowed.");
+            throw new IllegalArgumentException("Invalid image file. Only valid JPEG, PNG, WebP, and GIF images up to 3.7 MB are allowed.");
         }
 
         Owner owner =

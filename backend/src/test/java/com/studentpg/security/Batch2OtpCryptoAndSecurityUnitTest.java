@@ -186,11 +186,16 @@ class Batch2OtpCryptoAndSecurityUnitTest {
     void resetPasswordAndVerifyEmailChangeControllersReturnTruthfulHttpStatusesAndExpireCookie() {
         OwnerService ownerService = mock(OwnerService.class);
         JwtService jwtService = mock(JwtService.class);
-        OwnerController controller = new OwnerController(ownerService, jwtService);
-        ReflectionTestUtils.setField(controller, "secureCookie", false);
-        ReflectionTestUtils.setField(controller, "sameSite", "Lax");
-        ReflectionTestUtils.setField(controller, "cookieDomain", "");
-        ReflectionTestUtils.setField(controller, "jwtExpiration", 3600000L);
+        com.studentpg.security.util.AuthCookieHelper cookieHelper =
+                new com.studentpg.security.util.AuthCookieHelper(false, "Lax", "", 3600000L);
+        com.studentpg.security.csrf.CsrfTokenService csrfService =
+                new com.studentpg.security.csrf.CsrfTokenService();
+        csrfService.validateAndInitKey(
+                "test-csrf-hmac-secret-for-batch2-unit-at-least-32-bytes-long-2026",
+                "test-jwt-secret-distinct",
+                "test-otp-secret-distinct"
+        );
+        OwnerController controller = new OwnerController(ownerService, jwtService, cookieHelper, csrfService);
 
         ResetPasswordRequest resetReq = new ResetPasswordRequest();
         resetReq.setEmail("a@example.com");

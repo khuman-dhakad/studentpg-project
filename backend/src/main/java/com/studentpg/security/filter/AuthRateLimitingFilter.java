@@ -2,13 +2,16 @@ package com.studentpg.security.filter;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.studentpg.security.util.ClientIpResolver;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -16,24 +19,21 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Enumeration;
-import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * In-memory rate limiting filter for authentication and account security endpoints
- * utilizing the existing project Caffeine cache dependency.
+ * In-memory rate limiting filter for authentication, account security,
+ * and CAPTCHA issuance endpoints utilizing the existing Caffeine cache.
+ * Client IPs are resolved strictly via ClientIpResolver (zero DNS lookups).
  */
 @Component
 public class AuthRateLimitingFilter extends OncePerRequestFilter {
 
     private static final Logger logger = LoggerFactory.getLogger(AuthRateLimitingFilter.class);
 
-    private static final Set<String> RATE_LIMITED_PATHS = Set.of(
+    private static final Set<String> AUTH_POST_PATHS = Set.of(
             "/api/auth/login",
             "/api/owners/register",
             "/api/owners/verify-registration",
@@ -45,26 +45,34 @@ public class AuthRateLimitingFilter extends OncePerRequestFilter {
             "/api/owners/reset-password"
     );
 
+    private static final String CHANGE_PASSWORD_PATH = "/api/owners/change-password";
+    private static final String CAPTCHA_PATH = "/api/public/captcha";
+
     private final int maxRequests;
+    private final int captchaMaxRequests;
     private final long windowMillis;
-    private final List<String> trustedProxies;
+    private final ClientIpResolver clientIpResolver;
     private final Cache<String, RequestBucket> cache;
 
+    @Autowired
     public AuthRateLimitingFilter(
             @Value("${app.rate-limit.auth.max-requests:10}") int maxRequests,
+            @Value("${app.rate-limit.captcha.max-requests:30}") int captchaMaxRequests,
             @Value("${app.rate-limit.auth.window-seconds:60}") long windowSeconds,
-            @Value("${app.rate-limit.trusted-proxies:127.0.0.1,::1,0:0:0:0:0:0:0:1}") String trustedProxiesConfig
+            ClientIpResolver clientIpResolver
     ) {
         this.maxRequests = maxRequests;
+        this.captchaMaxRequests = captchaMaxRequests;
         this.windowMillis = windowSeconds * 1000L;
-        this.trustedProxies = Arrays.stream(trustedProxiesConfig.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isBlank())
-                .toList();
+        this.clientIpResolver = clientIpResolver;
         this.cache = Caffeine.newBuilder()
                 .expireAfterWrite(Duration.ofSeconds(Math.max(120, windowSeconds * 2)))
                 .maximumSize(50_000)
                 .build();
+    }
+
+    public AuthRateLimitingFilter(int maxRequests, long windowSeconds, String trustedProxiesConfig) {
+        this(maxRequests, Math.max(maxRequests, 30), windowSeconds, new ClientIpResolver(trustedProxiesConfig));
     }
 
     @Override
@@ -74,12 +82,13 @@ public class AuthRateLimitingFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
 
-        String path = request.getRequestURI();
-        String method = request.getMethod();
+        String normalizedPath = normalizePath(request.getRequestURI());
+        String method = request.getMethod() == null ? "" : request.getMethod().toUpperCase(Locale.ROOT);
 
-        if ("POST".equalsIgnoreCase(method) && RATE_LIMITED_PATHS.contains(path)) {
+        int limit = resolveLimit(method, normalizedPath);
+        if (limit > 0) {
             String clientIp = resolveClientIp(request);
-            String bucketKey = path + ":" + clientIp;
+            String bucketKey = method + ":" + normalizedPath + ":" + clientIp;
 
             long now = System.currentTimeMillis();
             RequestBucket bucket = cache.asMap().compute(bucketKey, (k, existing) -> {
@@ -90,13 +99,14 @@ public class AuthRateLimitingFilter extends OncePerRequestFilter {
                 return existing;
             });
 
-            if (bucket != null && bucket.count.get() > maxRequests) {
+            if (bucket != null && bucket.count.get() > limit) {
                 long retryAfterSeconds = Math.max(1, (bucket.windowExpiresAt - now + 999) / 1000);
-                logger.warn("Rate limit exceeded on {} from IP {} (count: {}). Retrying after {}s",
-                        path, clientIp, bucket.count.get(), retryAfterSeconds);
+                logger.warn("Rate limit exceeded on {} {} from IP {} (count: {}). Retry after {}s",
+                        method, normalizedPath, clientIp, bucket.count.get(), retryAfterSeconds);
 
                 response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
                 response.setHeader("Retry-After", String.valueOf(retryAfterSeconds));
+                response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
                 response.setContentType(MediaType.APPLICATION_JSON_VALUE);
                 response.setCharacterEncoding("UTF-8");
                 response.getWriter().write("{\"success\":false,\"status\":429,\"message\":\"Too many requests. Please try again later.\"}");
@@ -107,70 +117,68 @@ public class AuthRateLimitingFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
+    private int resolveLimit(String method, String normalizedPath) {
+        if ("POST".equals(method) && AUTH_POST_PATHS.contains(normalizedPath)) {
+            return maxRequests;
+        }
+        if ("PUT".equals(method) && CHANGE_PASSWORD_PATH.equals(normalizedPath)) {
+            return maxRequests;
+        }
+        if ("GET".equals(method) && CAPTCHA_PATH.equals(normalizedPath)) {
+            return captchaMaxRequests;
+        }
+        return -1;
+    }
+
     /**
-     * Resolves client IP address safely:
-     * Walks X-Forwarded-For right-to-left ONLY when the direct peer is a configured trusted proxy,
-     * returning the first untrusted hop so attackers cannot spoof leftmost header values.
+     * Normalizes request URI before rate-limit path matching to defeat bypasses via
+     * matrix parameters (;foo=bar), repeated slashes (//), trailing slashes, or case.
      */
+    public static String normalizePath(String rawUri) {
+        if (rawUri == null || rawUri.isBlank()) {
+            return "/";
+        }
+        String path = rawUri;
+        int qIdx = path.indexOf('?');
+        if (qIdx >= 0) {
+            path = path.substring(0, qIdx);
+        }
+        int fIdx = path.indexOf('#');
+        if (fIdx >= 0) {
+            path = path.substring(0, fIdx);
+        }
+        StringBuilder cleaned = new StringBuilder();
+        String[] segments = path.split("/");
+        for (String seg : segments) {
+            if (seg.isEmpty()) {
+                continue;
+            }
+            int semi = seg.indexOf(';');
+            String trimmed = semi >= 0 ? seg.substring(0, semi) : seg;
+            if (trimmed.isEmpty() || ".".equals(trimmed)) {
+                continue;
+            }
+            if ("..".equals(trimmed)) {
+                int lastSlash = cleaned.lastIndexOf("/");
+                if (lastSlash >= 0) {
+                    cleaned.setLength(lastSlash);
+                }
+                continue;
+            }
+            cleaned.append('/').append(trimmed);
+        }
+        if (cleaned.isEmpty()) {
+            return "/";
+        }
+        return cleaned.toString().toLowerCase(Locale.ROOT);
+    }
+
     public String resolveClientIp(HttpServletRequest request) {
-        String remoteAddr = request.getRemoteAddr();
-        if (remoteAddr == null || remoteAddr.isBlank()) {
-            return "unknown";
-        }
-        String cleanRemote = remoteAddr.trim();
-
-        if (!isTrustedProxy(cleanRemote)) {
-            return cleanRemote;
-        }
-
-        List<String> hops = new ArrayList<>();
-        Enumeration<String> headers = request.getHeaders("X-Forwarded-For");
-        if (headers != null) {
-            for (String header : Collections.list(headers)) {
-                if (header == null || header.isBlank()) {
-                    continue;
-                }
-                for (String part : header.split(",")) {
-                    String candidate = part.trim();
-                    if (!candidate.isBlank()) {
-                        hops.add(candidate);
-                    }
-                }
-            }
-        }
-
-        for (int i = hops.size() - 1; i >= 0; i--) {
-            String hop = hops.get(i);
-            if (!isTrustedProxy(hop)) {
-                return hop;
-            }
-        }
-
-        return hops.isEmpty() ? cleanRemote : hops.get(0);
+        return clientIpResolver.resolveClientIp(request);
     }
 
     public boolean isTrustedProxy(String remoteAddr) {
-        if (remoteAddr == null || remoteAddr.isBlank()) {
-            return false;
-        }
-        String clean = remoteAddr.trim();
-        if (clean.equals("127.0.0.1") || clean.equals("::1") || clean.equals("0:0:0:0:0:0:0:1") || clean.equalsIgnoreCase("localhost")) {
-            return true;
-        }
-        for (String trusted : trustedProxies) {
-            if (clean.equalsIgnoreCase(trusted)) {
-                return true;
-            }
-        }
-        try {
-            java.net.InetAddress addr = java.net.InetAddress.getByName(clean);
-            if (addr.isLoopbackAddress()) {
-                return true;
-            }
-        } catch (Exception ignored) {
-            // Unparseable IP format
-        }
-        return false;
+        return clientIpResolver.isTrustedProxy(remoteAddr);
     }
 
     public void clearCache() {

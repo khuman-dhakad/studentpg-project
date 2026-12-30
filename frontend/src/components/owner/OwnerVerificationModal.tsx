@@ -3,6 +3,7 @@
 import { FormEvent, useState } from 'react';
 import { FileCheck2, ShieldCheck, X } from 'lucide-react';
 import { useSubmitOwnerVerificationMutation } from '@/api/ownerApi';
+import { CONFIG } from '@/constants/config';
 import type { VerificationStatus } from '@/types/owner.types';
 
 interface OwnerVerificationModalProps {
@@ -67,8 +68,8 @@ export function OwnerVerificationModal({
       setError(numberError);
       return;
     }
-    if (document.size > 5 * 1024 * 1024) {
-      setError('Document must be 5 MB or smaller.');
+    if (document.size > CONFIG.MAX_IMAGE_SIZE_BYTES) {
+      setError('Document must be 3.7 MB or smaller.');
       return;
     }
 
@@ -119,7 +120,7 @@ export function OwnerVerificationModal({
             <label className="block text-sm font-bold text-slate-700">Aadhaar number<input required inputMode="numeric" minLength={12} maxLength={14} placeholder="12-digit Aadhaar number" value={documentNumber} onChange={(event) => setDocumentNumber(event.target.value.replace(/[^\d\s-]/g, '').slice(0, 14))} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 outline-none focus:border-emerald-500" /></label>
           </div>
           <p className="text-xs font-medium text-slate-500">Your Aadhaar number is stored masked (XXXX-XXXX-1234) and is visible only to admins for verification.</p>
-          <label className="block rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm font-bold text-slate-700"><span className="flex items-center gap-2"><FileCheck2 className="h-4 w-4 text-emerald-600" />Upload identity document</span><input required type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(event) => setDocument(event.target.files?.[0] ?? null)} className="mt-3 block w-full text-xs font-medium text-slate-500" /><span className="mt-2 block text-xs font-medium text-slate-400">PDF, JPG or PNG up to 5 MB. Stored privately for admin review.</span></label>
+          <label className="block rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm font-bold text-slate-700"><span className="flex items-center gap-2"><FileCheck2 className="h-4 w-4 text-emerald-600" />Upload identity document</span><input required type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(event) => setDocument(event.target.files?.[0] ?? null)} className="mt-3 block w-full text-xs font-medium text-slate-500" /><span className="mt-2 block text-xs font-medium text-slate-400">PDF, JPG or PNG up to 3.7 MB. Stored privately for admin review.</span></label>
           {error && <p role="alert" className="text-sm font-semibold text-rose-600">{error}</p>}
           <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end"><button type="button" onClick={onClose} className="h-11 rounded-xl px-4 text-sm font-bold text-slate-500 hover:bg-slate-50">Maybe Later</button><button disabled={isLoading} type="submit" className="h-11 rounded-xl bg-emerald-600 px-5 text-sm font-black text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60">{isLoading ? 'Submitting...' : 'Verify Now'}</button></div>
         </form>}

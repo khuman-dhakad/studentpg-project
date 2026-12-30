@@ -329,11 +329,16 @@ class OwnerRegistrationTransactionRetryTest {
         JwtService jwtService = mock(JwtService.class);
         when(jwtService.generateToken(eq("ok@example.com"), eq(0L))).thenReturn("jwt-token-mock");
 
-        OwnerController controller = new OwnerController(ownerService, jwtService);
-        ReflectionTestUtils.setField(controller, "secureCookie", false);
-        ReflectionTestUtils.setField(controller, "cookieDomain", "");
-        ReflectionTestUtils.setField(controller, "sameSite", "Lax");
-        ReflectionTestUtils.setField(controller, "jwtExpiration", 3600000L);
+        com.studentpg.security.util.AuthCookieHelper cookieHelper =
+                new com.studentpg.security.util.AuthCookieHelper(false, "Lax", "", 3600000L);
+        com.studentpg.security.csrf.CsrfTokenService csrfService =
+                new com.studentpg.security.csrf.CsrfTokenService();
+        csrfService.validateAndInitKey(
+                "test-csrf-hmac-secret-for-retry-test-at-least-32-bytes-long-2026",
+                "test-jwt-secret-distinct",
+                "test-otp-secret-distinct"
+        );
+        OwnerController controller = new OwnerController(ownerService, jwtService, cookieHelper, csrfService);
 
         MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())

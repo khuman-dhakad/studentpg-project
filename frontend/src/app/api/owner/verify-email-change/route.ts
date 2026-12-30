@@ -1,18 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendClient } from '@/api/backendClient';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
-import { getAuthCookieOptions } from '@/auth/cookies';
+import { AUTH_COOKIE_NAME, getAuthCookieOptions } from '@/auth/cookies';
+import {
+  CSRF_COOKIE_NAME,
+  NO_STORE_HEADERS,
+  forwardSetCookies,
+  proxyErrorResponse,
+  validateProxyMutation,
+} from '@/lib/proxySecurity';
 
 /**
  * Verifies the owner's pending email-change OTP.
- * Clears the local auth cookie on success because the backend increments tokenVersion.
+ * Propagates cookie expiration because the backend increments tokenVersion.
  */
 export async function POST(request: NextRequest) {
+  const securityError = validateProxyMutation(request);
+  if (securityError) return securityError;
+
   try {
     const body = await request.json();
+    let setCookies: string[] = [];
     const result = await backendClient.post<{ success?: boolean; message?: string }>(
       BACKEND_ENDPOINTS.OWNERS.VERIFY_EMAIL_CHANGE,
-      body
+      body,
+      {
+        onSetCookies: (values) => {
+          setCookies = values;
+        },
+      }
     );
 
     const response = NextResponse.json(
@@ -20,24 +36,17 @@ export async function POST(request: NextRequest) {
         success: result?.success !== false,
         message: result?.message || 'Email address updated and verified successfully. Please log in again.',
       },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+      { status: 200, headers: NO_STORE_HEADERS }
     );
 
-    const cookieName = process.env.AUTH_COOKIE_NAME || 'access_token';
-    response.cookies.set(cookieName, '', {
-      ...getAuthCookieOptions(),
-      maxAge: 0,
-    });
+    if (setCookies.length > 0) {
+      return forwardSetCookies(response, setCookies);
+    }
+    const clearOpts = getAuthCookieOptions(0);
+    response.cookies.set(AUTH_COOKIE_NAME, '', clearOpts);
+    response.cookies.set(CSRF_COOKIE_NAME, '', { ...clearOpts, httpOnly: false });
     return response;
   } catch (error: unknown) {
-    const err = error as { status?: number; message?: string };
-    return NextResponse.json(
-      {
-        success: false,
-        status: err.status || 400,
-        message: err.message || 'Invalid or expired verification code.',
-      },
-      { status: err.status || 400, headers: { 'Cache-Control': 'no-store' } }
-    );
+    return proxyErrorResponse(error, 'Invalid or expired verification code.', 400);
   }
 }

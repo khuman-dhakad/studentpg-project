@@ -50,7 +50,7 @@ export function getAuthCookieOptions(
   const secure = parseBooleanEnv(process.env.COOKIE_SECURE, isProduction);
   const sameSite = parseSameSiteEnv(
     process.env.COOKIE_SAME_SITE,
-    isProduction ? 'none' : 'lax'
+    'lax'
   );
   const domain = process.env.COOKIE_DOMAIN?.trim();
 

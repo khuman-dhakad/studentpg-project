@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Mail, KeyRound, Lock, ArrowRight, Loader2 } from 'lucide-react';
+import { fetchWithCsrf } from '@/lib/csrfClient';
 
 export function OwnerForgotPasswordForm() {
   const router = useRouter();
@@ -19,7 +20,7 @@ export function OwnerForgotPasswordForm() {
 
     try {
       const normalizedEmail = email.trim().toLowerCase();
-      const response = await fetch('/api/auth/owner/forgot-password', {
+      const response = await fetchWithCsrf('/api/auth/owner/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: normalizedEmail }),
@@ -47,7 +48,7 @@ export function OwnerForgotPasswordForm() {
     try {
       const normalizedEmail = email.trim().toLowerCase();
       const trimmedOtp = otp.trim();
-      const response = await fetch('/api/auth/owner/reset-password', {
+      const response = await fetchWithCsrf('/api/auth/owner/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: normalizedEmail, otp: trimmedOtp, newPassword }),

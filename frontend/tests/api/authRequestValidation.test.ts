@@ -10,10 +10,18 @@ vi.mock('@/api/backendClient', () => ({
 import { backendClient } from '@/api/backendClient';
 import { POST as ownerForgotPassword } from '../../src/app/api/auth/owner/forgot-password/route';
 
+const TEST_CSRF = '0123456789abcdef0123456789abcdef.1900000000.sig';
+
 function requestWithBody(path: string, body: string) {
-  return new NextRequest(`http://localhost${path}`, {
+  return new NextRequest(`http://localhost:3000${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      origin: 'http://localhost:3000',
+      'sec-fetch-site': 'same-origin',
+      cookie: `csrf_token=${TEST_CSRF}`,
+      'X-CSRF-Token': TEST_CSRF,
+    },
     body,
   });
 }

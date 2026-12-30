@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
-import { BACKEND_API_URL } from '@/constants/config';
+import { CONFIG } from '@/constants/config';
+import { fetchWithCsrf } from '@/lib/csrfClient';
 // import Link from 'next/link';
 import { 
   Pencil, 
@@ -94,8 +95,8 @@ export default function ReportIssuePage() {
           setIsSubmitting(false);
           return;
         }
-        if (file.size > 5 * 1024 * 1024) {
-          setErrorMessage('Image exceeds maximum allowed size of 5MB.');
+        if (file.size > CONFIG.MAX_IMAGE_SIZE_BYTES) {
+          setErrorMessage('Image exceeds maximum allowed size of 3.7 MB (4 MB request limit).');
           setIsSubmitting(false);
           return;
         }
@@ -106,8 +107,7 @@ export default function ReportIssuePage() {
       formData.append('captchaToken', captchaToken);
       formData.append('captchaAnswer', userCaptcha);
 
-      const reportUrl = `${BACKEND_API_URL.replace(/\/+$/, '')}${BACKEND_ENDPOINTS.APP_API.REPORT_ISSUE}`;
-      const res = await fetch(reportUrl, {
+      const res = await fetchWithCsrf(BACKEND_ENDPOINTS.APP_API.REPORT_ISSUE, {
         method: 'POST',
         body: formData,
       });
@@ -134,8 +134,10 @@ export default function ReportIssuePage() {
 
   const fetchCaptcha = async () => {
     try {
-      const captchaUrl = `${BACKEND_API_URL.replace(/\/+$/, '')}${BACKEND_ENDPOINTS.APP_API.CAPTCHA}`;
-      const res = await fetch(captchaUrl);
+      const res = await fetch(BACKEND_ENDPOINTS.APP_API.CAPTCHA, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
       if (!res.ok) return;
       const data = await res.json();
       setCaptchaQuestion(data.question_ || data.question || '');
@@ -371,7 +373,7 @@ export default function ReportIssuePage() {
                       {file ? file.name : 'Click to upload or drag and drop'}
                     </span>
                     <span className="text-[10px] text-slate-400 font-medium mt-0.5">
-                      Images (JPG, PNG) up to 5MB
+                      Images (JPG, PNG) up to 3.7 MB
                     </span>
                     <input 
                       id="file-upload" 

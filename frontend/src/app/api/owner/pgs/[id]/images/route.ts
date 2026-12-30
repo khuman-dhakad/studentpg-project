@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendClient } from '@/api/backendClient';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
+import {
+  MAX_UPLOAD_REQUEST_BYTES,
+  NO_STORE_HEADERS,
+  proxyErrorResponse,
+  readBoundedFormData,
+  validateProxyMutation,
+} from '@/lib/proxySecurity';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -19,79 +26,75 @@ function extractMessage(result: unknown, fallback: string): string {
 }
 
 export async function POST(request: NextRequest, context: RouteContext) {
+  const securityError = validateProxyMutation(request, {
+    maxBodyBytes: MAX_UPLOAD_REQUEST_BYTES,
+  });
+  if (securityError) return securityError;
+
+  const parsed = await readBoundedFormData(request, MAX_UPLOAD_REQUEST_BYTES);
+  if ('error' in parsed) return parsed.error;
+
   try {
     const { id } = await context.params;
-    const contentType = request.headers.get('content-type') || '';
-    if (!contentType.toLowerCase().includes('multipart/form-data')) {
-      return NextResponse.json(
-        { success: false, status: 415, message: 'Multipart form-data with image files is required.' },
-        { status: 415 }
-      );
-    }
-
-    const formData = await request.formData();
     const queryExpectedVersion = request.nextUrl.searchParams.get('expectedVersion');
-    if (!formData.has('expectedVersion') && queryExpectedVersion !== null) {
-      formData.append('expectedVersion', queryExpectedVersion);
+    if (!parsed.formData.has('expectedVersion') && queryExpectedVersion !== null) {
+      parsed.formData.append('expectedVersion', queryExpectedVersion);
     }
     const feedback = await backendClient.post<BackendMessageResponse | string>(
       BACKEND_ENDPOINTS.PGS.IMAGES(id),
-      formData
+      parsed.formData
     );
-    return NextResponse.json({
-      success: true,
-      message: extractMessage(feedback, 'Images uploaded successfully.'),
-    });
-  } catch (error: unknown) {
-    const err = error as { status?: number; message?: string };
     return NextResponse.json(
-      { success: false, status: err.status || 400, message: err.message || 'Image upload failed.' },
-      { status: err.status || 400 }
+      {
+        success: true,
+        message: extractMessage(feedback, 'Images uploaded successfully.'),
+      },
+      { headers: NO_STORE_HEADERS }
     );
+  } catch (error: unknown) {
+    return proxyErrorResponse(error, 'Image upload failed.', 400);
   }
 }
 
 export async function PUT(request: NextRequest, context: RouteContext) {
+  const securityError = validateProxyMutation(request, {
+    maxBodyBytes: MAX_UPLOAD_REQUEST_BYTES,
+  });
+  if (securityError) return securityError;
+
+  const parsed = await readBoundedFormData(request, MAX_UPLOAD_REQUEST_BYTES);
+  if ('error' in parsed) return parsed.error;
+
   try {
     const { id } = await context.params;
-    const contentType = request.headers.get('content-type') || '';
-    if (!contentType.toLowerCase().includes('multipart/form-data')) {
-      return NextResponse.json(
-        { success: false, status: 415, message: 'Multipart form-data with image file is required.' },
-        { status: 415 }
-      );
-    }
-
-    const formData = await request.formData();
     const queryPublicId = request.nextUrl.searchParams.get('publicId');
-    if (!formData.has('publicId') && queryPublicId !== null) {
-      formData.append('publicId', queryPublicId);
+    if (!parsed.formData.has('publicId') && queryPublicId !== null) {
+      parsed.formData.append('publicId', queryPublicId);
     }
     const queryExpectedVersion = request.nextUrl.searchParams.get('expectedVersion');
-    if (!formData.has('expectedVersion') && queryExpectedVersion !== null) {
-      formData.append('expectedVersion', queryExpectedVersion);
+    if (!parsed.formData.has('expectedVersion') && queryExpectedVersion !== null) {
+      parsed.formData.append('expectedVersion', queryExpectedVersion);
     }
     const feedback = await backendClient.put<BackendMessageResponse | string>(
       BACKEND_ENDPOINTS.PGS.IMAGES(id),
-      formData
+      parsed.formData
     );
-    return NextResponse.json({
-      success: true,
-      message: extractMessage(feedback, 'Image replaced successfully.'),
-    });
-  } catch (error: unknown) {
-    const err = error as { status?: number; message?: string };
     return NextResponse.json(
-      { success: false, status: err.status || 400, message: err.message || 'Image replacement failed.' },
-      { status: err.status || 400 }
+      {
+        success: true,
+        message: extractMessage(feedback, 'Image replaced successfully.'),
+      },
+      { headers: NO_STORE_HEADERS }
     );
+  } catch (error: unknown) {
+    return proxyErrorResponse(error, 'Image replacement failed.', 400);
   }
 }
 
-export async function DELETE(
-  request: NextRequest,
-  context: RouteContext
-) {
+export async function DELETE(request: NextRequest, context: RouteContext) {
+  const securityError = validateProxyMutation(request);
+  if (securityError) return securityError;
+
   try {
     const { id } = await context.params;
     const publicId = request.nextUrl.searchParams.get('publicId');
@@ -100,7 +103,7 @@ export async function DELETE(
     if (!publicId) {
       return NextResponse.json(
         { success: false, status: 400, message: 'publicId is required.' },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -112,19 +115,14 @@ export async function DELETE(
       `${BACKEND_ENDPOINTS.PGS.IMAGES(id)}?${params.toString()}`
     );
 
-    return NextResponse.json({
-      success: true,
-      message: extractMessage(feedback, 'Image deleted successfully.'),
-    });
-  } catch (error: unknown) {
-    const err = error as { status?: number; message?: string };
     return NextResponse.json(
       {
-        success: false,
-        status: err.status || 400,
-        message: err.message || 'Image deletion failed.',
+        success: true,
+        message: extractMessage(feedback, 'Image deleted successfully.'),
       },
-      { status: err.status || 400 }
+      { headers: NO_STORE_HEADERS }
     );
+  } catch (error: unknown) {
+    return proxyErrorResponse(error, 'Image deletion failed.', 400);
   }
 }

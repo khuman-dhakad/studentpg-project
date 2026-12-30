@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { decodeAndVerifyTokenLifecycle } from '@/auth/jwt';
+import { AUTH_COOKIE_NAME, getAuthCookieOptions } from '@/auth/cookies';
 
 const PROTECTED_PREFIXES = ['/owner', '/admin'];
 
@@ -8,7 +9,13 @@ const LOGIN_ROUTES = {
   admin: '/admin/login',
 } as const;
 
-const SESSION_COOKIE_NAME = process.env.AUTH_COOKIE_NAME || 'access_token';
+function clearSessionCookieOnResponse(response: NextResponse) {
+  response.cookies.set({
+    name: AUTH_COOKIE_NAME,
+    value: '',
+    ...getAuthCookieOptions(0),
+  });
+}
 
 function getLoginRoute(pathname: string) {
   return pathname.startsWith('/admin')
@@ -39,7 +46,7 @@ export async function middleware(request: NextRequest) {
   }
 
   const sessionCookie = request.cookies.get(
-    SESSION_COOKIE_NAME
+    AUTH_COOKIE_NAME
   );
 
   const loginRoute = getLoginRoute(pathname);
@@ -63,9 +70,7 @@ export async function middleware(request: NextRequest) {
         new URL(loginRoute, request.url)
       );
 
-      response.cookies.delete(
-        SESSION_COOKIE_NAME
-      );
+      clearSessionCookieOnResponse(response);
 
       return response;
     }
@@ -76,9 +81,7 @@ export async function middleware(request: NextRequest) {
       new URL(loginRoute, request.url)
     );
 
-    response.cookies.delete(
-      SESSION_COOKIE_NAME
-    );
+    clearSessionCookieOnResponse(response);
 
     return response;
   }

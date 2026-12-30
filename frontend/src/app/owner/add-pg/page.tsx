@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { ROUTES } from '@/constants/routes';
 import { CONFIG } from '@/constants/config';
 import { BACKEND_ENDPOINTS } from '@/api/endpoints';
+import { fetchWithCsrf } from '@/lib/csrfClient';
 import { useSessionQuery } from '@/features/auth/api/authApi';
 import { uploadImageToCloudinary } from '@/lib/cloudinary';
 import type { PropertyType, RoomPriceEntry, RoomTypeValue } from '@/types/pg.types';
@@ -350,10 +351,9 @@ export default function AddPgPage() {
         ...(form.aadhaarNumber ? { aadhaarNumber: form.aadhaarNumber } : {}),
       };
 
-      const response = await fetch(BACKEND_ENDPOINTS.PGS.OWNER_LISTINGS, {
+      const response = await fetchWithCsrf(BACKEND_ENDPOINTS.PGS.OWNER_LISTINGS, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify(payload),
       });
 
@@ -368,9 +368,8 @@ export default function AddPgPage() {
         try {
           await Promise.allSettled(
             uploadedImages.map((img) =>
-              fetch(`/api/owner/pgs/images/unassigned?publicId=${encodeURIComponent(img.publicId)}`, {
+              fetchWithCsrf(`/api/owner/pgs/images/unassigned?publicId=${encodeURIComponent(img.publicId)}`, {
                 method: 'DELETE',
-                credentials: 'include',
               })
             )
           );

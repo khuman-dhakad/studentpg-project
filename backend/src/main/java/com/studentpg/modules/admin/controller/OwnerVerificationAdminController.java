@@ -25,9 +25,13 @@ public class OwnerVerificationAdminController {
     }
 
     @GetMapping
-    public List<OwnerVerificationAdminResponse> getVerifications(
+    public ResponseEntity<List<OwnerVerificationAdminResponse>> getVerifications(
             @RequestParam(defaultValue = "PENDING") String status) {
-        return adminService.getOwnerVerifications(status);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(adminService.getOwnerVerifications(status));
     }
 
     @GetMapping("/{ownerId}/document")
@@ -42,6 +46,9 @@ public class OwnerVerificationAdminController {
                 .contentType(MediaType.parseMediaType(document.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         "inline; filename=\"" + safeFilename + "\"")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .header("X-Content-Type-Options", "nosniff")
                 .header("X-Document-Ref", document.documentRef())
                 .body(new ByteArrayResource(document.data()));
     }
@@ -50,14 +57,20 @@ public class OwnerVerificationAdminController {
     public ResponseEntity<String> approve(
             @PathVariable String ownerId,
             @Valid @RequestBody ApproveOwnerVerificationRequest request) {
-        return ResponseEntity.ok(adminService.approveOwnerVerification(ownerId, request.expectedDocumentRef()));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(adminService.approveOwnerVerification(ownerId, request.expectedDocumentRef()));
     }
 
     @PatchMapping("/{ownerId}/reject")
     public ResponseEntity<String> reject(
             @PathVariable String ownerId,
             @Valid @RequestBody RejectOwnerVerificationRequest request) {
-        return ResponseEntity.ok(adminService.rejectOwnerVerification(
-                ownerId, request.reason(), request.expectedDocumentRef()));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(adminService.rejectOwnerVerification(
+                        ownerId, request.reason(), request.expectedDocumentRef()));
     }
 }

@@ -1,4 +1,5 @@
 import { CONFIG } from '@/constants/config';
+import { fetchWithCsrf } from '@/lib/csrfClient';
 
 interface UploadResponse {
   publicId: string;
@@ -12,7 +13,7 @@ interface UploadResponse {
  */
 export async function uploadImageToCloudinary(file: File): Promise<{ publicId: string; url: string }> {
   if (file.size > CONFIG.MAX_IMAGE_SIZE_BYTES) {
-    throw new Error(`File size exceeds maximum allowed limit of 5MB`);
+    throw new Error('File size exceeds maximum allowed limit of 3.7 MB (4 MB request limit)');
   }
 
   if (!file.type.startsWith('image/')) {
@@ -22,9 +23,8 @@ export async function uploadImageToCloudinary(file: File): Promise<{ publicId: s
   const formData = new FormData();
   formData.append('image', file);
 
-  const response = await fetch('/api/owner/pgs/images/upload', {
+  const response = await fetchWithCsrf('/api/owner/pgs/images/upload', {
     method: 'POST',
-    credentials: 'include',
     body: formData,
   });
 

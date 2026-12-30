@@ -44,6 +44,12 @@ class PGControllerTest {
     @MockBean
     private CustomUserDetailsService customUserDetailsService;
 
+    @MockBean
+    private com.studentpg.security.csrf.CsrfTokenService csrfTokenService;
+
+    @MockBean
+    private com.studentpg.security.util.ClientIpResolver clientIpResolver;
+
     @Test
     void createPGReturnsJsonMessagePayload() throws Exception {
         when(pgService.addPG(any(PG.class))).thenReturn("PG added successfully. Waiting for admin approval.");

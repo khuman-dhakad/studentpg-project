@@ -21,6 +21,7 @@ import {
 import { useSessionQuery } from '@/features/auth/api/authApi';
 import { OwnerVerificationModal } from '@/components/owner/OwnerVerificationModal';
 import { BackButton } from '@/components/common/BackButton';
+import { clearCsrfCache, fetchWithCsrf } from '@/lib/csrfClient';
 
 type TabType = 'Profile Settings' | 'Change Password' | 'Verification' | 'Account & Security';
 
@@ -85,7 +86,7 @@ export default function OwnerSettingsPage() {
       const cleanPhone = phone.replace(/\D/g, '').slice(-10);
       const cleanWhatsapp = (whatsappNumber || cleanPhone).replace(/\D/g, '').slice(-10);
 
-      const res = await fetch('/api/owner/profile', {
+      const res = await fetchWithCsrf('/api/owner/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -127,7 +128,7 @@ export default function OwnerSettingsPage() {
     try {
       const cleanPhone = phone.replace(/\D/g, '').slice(-10);
       const cleanWhatsapp = (whatsappNumber || cleanPhone).replace(/\D/g, '').slice(-10);
-      const res = await fetch('/api/owner/profile', {
+      const res = await fetchWithCsrf('/api/owner/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -177,13 +178,14 @@ export default function OwnerSettingsPage() {
     setIsEmailChangeSubmitting(true);
     setStatusMessage(null);
     try {
-      const res = await fetch('/api/owner/verify-email-change', {
+      const res = await fetchWithCsrf('/api/owner/verify-email-change', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ otp: trimmedOtp }),
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success !== false) {
+        clearCsrfCache();
         setPendingEmailLocal(null);
         setNewEmail('');
         setEmailChangeOtp('');
@@ -211,7 +213,7 @@ export default function OwnerSettingsPage() {
     setStatusMessage(null);
 
     try {
-      const res = await fetch('/api/auth/owner/forgot-password', {
+      const res = await fetchWithCsrf('/api/auth/owner/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: userEmail }),
@@ -249,7 +251,7 @@ export default function OwnerSettingsPage() {
     setStatusMessage(null);
 
     try {
-      const res = await fetch('/api/auth/owner/reset-password', {
+      const res = await fetchWithCsrf('/api/auth/owner/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: userEmail, otp: otp.trim(), newPassword }),

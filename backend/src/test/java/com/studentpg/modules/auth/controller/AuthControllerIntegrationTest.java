@@ -6,10 +6,14 @@ import com.studentpg.modules.admin.repository.AdminRepository;
 import com.studentpg.modules.auth.service.AuthService;
 import com.studentpg.modules.owner.entity.Owner;
 import com.studentpg.modules.owner.repository.OwnerRepository;
+import com.studentpg.security.csrf.CsrfProtectionFilter;
+import com.studentpg.security.csrf.CsrfTokenService;
 import com.studentpg.security.filter.AuthRateLimitingFilter;
 import com.studentpg.security.filter.JwtAuthenticationFilter;
 import com.studentpg.security.jwt.JwtService;
 import com.studentpg.security.userdetails.CustomUserDetailsService;
+import com.studentpg.security.util.AuthCookieHelper;
+import com.studentpg.security.util.ClientIpResolver;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +43,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 @Import({
         com.studentpg.security.config.SecurityConfig.class,
+        ClientIpResolver.class,
+        AuthCookieHelper.class,
+        CsrfTokenService.class,
+        CsrfProtectionFilter.class,
         AuthRateLimitingFilter.class,
         JwtAuthenticationFilter.class,
         CustomUserDetailsService.class,
@@ -48,6 +56,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = {
         "jwt.secret=test-secret-key-for-hs512-unit-tests-that-is-at-least-64-bytes-long-2026",
         "jwt.expiration=3600000",
+        "app.otp.hmac-secret=test-otp-hmac-secret-for-auth-integration-at-least-32-bytes-long-2026",
+        "app.csrf.hmac-secret=test-csrf-hmac-secret-for-auth-integration-at-least-32-bytes-long-2026",
+        "app.csrf.allowed-origins=http://localhost:3000",
         "app.cookie.secure=false",
         "app.cookie.same-site=Lax",
         "admin.seed.email=admin@example.com",
@@ -73,6 +84,9 @@ class AuthControllerIntegrationTest {
     @Autowired
     private JwtService jwtService;
 
+    @Autowired
+    private CsrfTokenService csrfTokenService;
+
     @Test
     void loginSetsCookieAndSessionEndpointReturnsAuthenticated() throws Exception {
         Admin admin = new Admin();
@@ -88,11 +102,19 @@ class AuthControllerIntegrationTest {
         when(mongoTemplate.updateFirst(any(Query.class), any(Update.class), eq(Admin.class)))
                 .thenReturn(UpdateResult.acknowledged(1L, 1L, null));
 
+        String csrfToken = csrfTokenService.issueTokenForSession(null);
+
         MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
+                        .header("Origin", "http://localhost:3000")
+                        .header("Sec-Fetch-Site", "same-origin")
+                        .header(CsrfTokenService.CSRF_HEADER_NAME, csrfToken)
+                        .cookie(new Cookie(CsrfTokenService.CSRF_COOKIE_NAME, csrfToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"admin@example.com\",\"password\":\"Secret123!\"}"))
                 .andExpect(status().isOk())
                 .andExpect(cookie().exists("access_token"))
+                .andExpect(cookie().exists(CsrfTokenService.CSRF_COOKIE_NAME))
+                .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.message").value("Login successful"))
                 .andReturn();
 
@@ -101,6 +123,7 @@ class AuthControllerIntegrationTest {
         mockMvc.perform(get("/api/auth/session")
                         .cookie(new Cookie("access_token", token)))
                 .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.isAuthenticated").value(true))
                 .andExpect(jsonPath("$.user.email").value("admin@example.com"))
                 .andExpect(jsonPath("$.user.role").value("ADMIN"));
@@ -119,7 +142,13 @@ class AuthControllerIntegrationTest {
         when(ownerRepository.findByEmailIgnoreCase("owner@example.com"))
                 .thenReturn(Optional.of(owner));
 
+        String csrfToken = csrfTokenService.issueTokenForSession(null);
+
         mockMvc.perform(post("/api/auth/login")
+                        .header("Origin", "http://localhost:3000")
+                        .header("Sec-Fetch-Site", "same-origin")
+                        .header(CsrfTokenService.CSRF_HEADER_NAME, csrfToken)
+                        .cookie(new Cookie(CsrfTokenService.CSRF_COOKIE_NAME, csrfToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"owner@example.com\",\"password\":\"Secret123!\"}"))
                 .andExpect(status().isUnauthorized());
@@ -137,7 +166,13 @@ class AuthControllerIntegrationTest {
         when(adminRepository.findByEmailIgnoreCase("admin@example.com"))
                 .thenReturn(Optional.of(admin));
 
+        String csrfToken = csrfTokenService.issueTokenForSession(null);
+
         mockMvc.perform(post("/api/auth/login")
+                        .header("Origin", "http://localhost:3000")
+                        .header("Sec-Fetch-Site", "same-origin")
+                        .header(CsrfTokenService.CSRF_HEADER_NAME, csrfToken)
+                        .cookie(new Cookie(CsrfTokenService.CSRF_COOKIE_NAME, csrfToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"admin@example.com\",\"password\":\"WrongPassword!\"}"))
                 .andExpect(status().isUnauthorized());

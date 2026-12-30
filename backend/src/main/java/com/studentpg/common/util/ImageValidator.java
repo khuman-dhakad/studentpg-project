@@ -18,7 +18,7 @@ import java.util.Set;
  * Robust image validation utility for user-submitted uploads.
  *
  * <p>Validates files across multiple security layers:
- * 1. File size limits (minimum 32 bytes, maximum 5 MB)
+ * 1. File size limits (minimum 32 bytes, maximum 3.7 MB / 3,900,000 bytes to fit the 4 MB proxy body cap)
  * 2. MIME type whitelisting (JPEG, PNG, GIF, WebP)
  * 3. Complete magic-byte / file-signature matching
  * 4. Tightened RIFF and WebP chunk structure validation (boundary checking,
@@ -32,7 +32,7 @@ public class ImageValidator {
     private static final Logger logger = LoggerFactory.getLogger(ImageValidator.class);
 
     public static final long MIN_IMAGE_SIZE = 32;               // 32 bytes
-    public static final long MAX_IMAGE_SIZE = 5 * 1024 * 1024;  // 5 MB
+    public static final long MAX_IMAGE_SIZE = 3_900_000L;       // ~3.72 MB (fits 4 MB total multipart request body)
     public static final int MIN_IMAGE_DIMENSION = 1;            // 1 px
     public static final int MAX_IMAGE_DIMENSION = 4096;         // 4096 px (prevents pixel flood)
 
