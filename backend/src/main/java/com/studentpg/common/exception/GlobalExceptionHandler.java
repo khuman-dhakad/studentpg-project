@@ -309,6 +309,19 @@ public ResponseEntity<Map<String, Object>> handleUnreadableMessage(HttpMessageNo
     return ResponseEntity.badRequest().body(response);
 }
 
+@ExceptionHandler(ServiceUnavailableException.class)
+public ResponseEntity<Map<String, Object>> handleServiceUnavailable(ServiceUnavailableException ex) {
+    Map<String, Object> response = new LinkedHashMap<>();
+    response.put("success", false);
+    response.put("status", HttpStatus.SERVICE_UNAVAILABLE.value());
+    response.put("message", ex.getMessage() != null && !ex.getMessage().isBlank()
+            ? ex.getMessage()
+            : "Service temporarily unavailable. Please try again.");
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+            .header("Cache-Control", "no-store")
+            .body(response);
+}
+
 @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
 public ResponseEntity<Map<String, Object>> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException ex) {
     Map<String, Object> response = new LinkedHashMap<>();

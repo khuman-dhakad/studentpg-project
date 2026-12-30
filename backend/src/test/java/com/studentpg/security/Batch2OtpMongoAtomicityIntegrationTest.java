@@ -331,41 +331,82 @@ class Batch2OtpMongoAtomicityIntegrationTest {
                 .isEqualTo(OwnerService.GENERIC_VERIFY_REG_FAIL_MESSAGE);
     }
 
+    private static List<OwnerService.VerificationResult> collectAllWorkersGracefully(
+            ExecutorService pool,
+            List<Future<OwnerService.VerificationResult>> futures,
+            String caseLabel
+    ) throws InterruptedException {
+        List<OwnerService.VerificationResult> outcomes = new ArrayList<>();
+        List<Throwable> appFailures = new ArrayList<>();
+        List<String> infraFailures = new ArrayList<>();
+
+        // Do not interrupt healthy competing transactions if one worker fails.
+        pool.shutdown();
+        boolean terminated = pool.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS);
+        if (!terminated) {
+            infraFailures.add(caseLabel + ": workers did not finish within 30s graceful window; forcing emergency shutdown");
+            pool.shutdownNow();
+            if (!pool.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                infraFailures.add(caseLabel + ": workers did not terminate after emergency shutdown");
+            }
+        }
+
+        for (int i = 0; i < futures.size(); i++) {
+            Future<OwnerService.VerificationResult> f = futures.get(i);
+            if (!f.isDone()) {
+                infraFailures.add(caseLabel + ": worker " + i + " remained incomplete");
+                continue;
+            }
+            try {
+                outcomes.add(f.get());
+            } catch (java.util.concurrent.ExecutionException ex) {
+                appFailures.add(ex.getCause() != null ? ex.getCause() : ex);
+            } catch (java.util.concurrent.CancellationException ex) {
+                infraFailures.add(caseLabel + ": worker " + i + " was cancelled: " + ex.getMessage());
+            }
+        }
+
+        assertThat(infraFailures)
+                .as("%s test infrastructure failures", caseLabel)
+                .isEmpty();
+        assertThat(appFailures)
+                .as("%s unexpected application failures (%s)", caseLabel, appFailures)
+                .isEmpty();
+        return outcomes;
+    }
+
     @Test
     void concurrentVerificationAndCompetingChallengesCreateExactlyOneOwner() throws Exception {
         // Case A: 10 threads verify the same valid challenge concurrently -> exactly 1 owner created.
         PendingReg reg = registerAndCapture("Alice Host", "once@example.com", "9876543210", "StrongPass!1");
         CountDownLatch start = new CountDownLatch(1);
-        AtomicInteger successes = new AtomicInteger();
-        AtomicInteger failures = new AtomicInteger();
         ExecutorService pool = Executors.newFixedThreadPool(10);
-        try {
-            List<Future<?>> futures = new ArrayList<>();
-            for (int i = 0; i < 10; i++) {
-                futures.add(pool.submit(() -> {
-                    try {
-                        start.await();
-                        if (ownerService.verifyOwnerRegistrationResult(
-                                new OwnerRegisterVerifyRequest("once@example.com", reg.challengeId(), reg.otp(), "StrongPass!1")).success()) {
-                            successes.incrementAndGet();
-                        } else {
-                            failures.incrementAndGet();
-                        }
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                }));
-            }
-            start.countDown();
-            for (Future<?> f : futures) {
-                f.get();
-            }
-        } finally {
-            pool.shutdownNow();
+        List<Future<OwnerService.VerificationResult>> futures = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            futures.add(pool.submit(() -> {
+                start.await();
+                return ownerService.verifyOwnerRegistrationResult(
+                        new OwnerRegisterVerifyRequest("once@example.com", reg.challengeId(), reg.otp(), "StrongPass!1"));
+            }));
         }
-        assertThat(successes.get()).isEqualTo(1);
-        assertThat(failures.get()).isEqualTo(9);
-        assertThat(mongoTemplate.find(Query.query(Criteria.where("email").is("once@example.com")), Owner.class)).hasSize(1);
+        start.countDown();
+        List<OwnerService.VerificationResult> outcomes = collectAllWorkersGracefully(pool, futures, "Case A");
+
+        long successes = outcomes.stream().filter(OwnerService.VerificationResult::success).count();
+        List<OwnerService.VerificationResult> losses = outcomes.stream().filter(r -> !r.success()).toList();
+        assertThat(successes).isEqualTo(1);
+        assertThat(losses).hasSize(9);
+        assertThat(losses).allSatisfy(loss -> {
+            assertThat(loss.createdOwner()).isNull();
+            assertThat(loss.message()).isEqualTo(OwnerService.GENERIC_VERIFY_REG_FAIL_MESSAGE);
+        });
+        List<Owner> onceOwners = mongoTemplate.find(Query.query(Criteria.where("email").is("once@example.com")), Owner.class);
+        assertThat(onceOwners).hasSize(1);
+        assertThat(onceOwners.get(0).isEmailVerified()).isTrue();
+        assertThat(onceOwners.get(0).isActive()).isTrue();
+        assertThat(onceOwners.get(0).getTokenVersion()).isEqualTo(0L);
+        assertThat(mongoTemplate.count(Query.query(Criteria.where("email").is("once@example.com")), PendingRegistration.class))
+                .isZero();
 
         // Case B: Two competing pending challenges for the same email verified simultaneously -> exactly 1 wins.
         PendingReg c1 = registerAndCapture("Host One", "dup@example.com", "9876543210", "PassOne!1");
@@ -373,45 +414,33 @@ class Batch2OtpMongoAtomicityIntegrationTest {
         PendingReg c2 = registerAndCapture("Host Two", "dup@example.com", "9876543211", "PassTwo!1");
 
         CountDownLatch raceStart = new CountDownLatch(1);
-        AtomicInteger raceWins = new AtomicInteger();
-        AtomicInteger raceLosses = new AtomicInteger();
         ExecutorService racePool = Executors.newFixedThreadPool(2);
-        try {
-            Future<?> f1 = racePool.submit(() -> {
-                try {
-                    raceStart.await();
-                    if (ownerService.verifyOwnerRegistrationResult(
-                            new OwnerRegisterVerifyRequest("dup@example.com", c1.challengeId(), c1.otp(), "PassOne!1")).success()) {
-                        raceWins.incrementAndGet();
-                    } else {
-                        raceLosses.incrementAndGet();
-                    }
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            });
-            Future<?> f2 = racePool.submit(() -> {
-                try {
-                    raceStart.await();
-                    if (ownerService.verifyOwnerRegistrationResult(
-                            new OwnerRegisterVerifyRequest("dup@example.com", c2.challengeId(), c2.otp(), "PassTwo!1")).success()) {
-                        raceWins.incrementAndGet();
-                    } else {
-                        raceLosses.incrementAndGet();
-                    }
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            });
-            raceStart.countDown();
-            f1.get();
-            f2.get();
-        } finally {
-            racePool.shutdownNow();
-        }
-        assertThat(raceWins.get()).isEqualTo(1);
-        assertThat(raceLosses.get()).isEqualTo(1);
-        assertThat(mongoTemplate.find(Query.query(Criteria.where("email").is("dup@example.com")), Owner.class)).hasSize(1);
+        List<Future<OwnerService.VerificationResult>> raceFutures = new ArrayList<>();
+        raceFutures.add(racePool.submit(() -> {
+            raceStart.await();
+            return ownerService.verifyOwnerRegistrationResult(
+                    new OwnerRegisterVerifyRequest("dup@example.com", c1.challengeId(), c1.otp(), "PassOne!1"));
+        }));
+        raceFutures.add(racePool.submit(() -> {
+            raceStart.await();
+            return ownerService.verifyOwnerRegistrationResult(
+                    new OwnerRegisterVerifyRequest("dup@example.com", c2.challengeId(), c2.otp(), "PassTwo!1"));
+        }));
+        raceStart.countDown();
+        List<OwnerService.VerificationResult> raceOutcomes = collectAllWorkersGracefully(racePool, raceFutures, "Case B");
+
+        long raceWins = raceOutcomes.stream().filter(OwnerService.VerificationResult::success).count();
+        List<OwnerService.VerificationResult> raceLosses = raceOutcomes.stream().filter(r -> !r.success()).toList();
+        assertThat(raceWins).isEqualTo(1);
+        assertThat(raceLosses).hasSize(1);
+        assertThat(raceLosses.get(0).createdOwner()).isNull();
+        assertThat(raceLosses.get(0).message()).isEqualTo(OwnerService.GENERIC_VERIFY_REG_FAIL_MESSAGE);
+        List<Owner> dupOwners = mongoTemplate.find(Query.query(Criteria.where("email").is("dup@example.com")), Owner.class);
+        assertThat(dupOwners).hasSize(1);
+        assertThat(dupOwners.get(0).isEmailVerified()).isTrue();
+        assertThat(dupOwners.get(0).isActive()).isTrue();
+        assertThat(mongoTemplate.count(Query.query(Criteria.where("email").is("dup@example.com")), PendingRegistration.class))
+                .isZero();
     }
 
     @Test

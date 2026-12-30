@@ -496,7 +496,7 @@ class Batch2OtpCryptoAndSecurityUnitTest {
                 new com.studentpg.modules.owner.dto.request.OwnerRegisterVerifyRequest(
                         "a@example.com", challengeId, otp, "StrongPass!1");
         assertThatThrownBy(() -> service.verifyOwnerRegistrationResult(verifyReq))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(com.studentpg.common.exception.ServiceUnavailableException.class)
                 .hasMessageContaining("Unable to confirm registration");
         org.mockito.Mockito.verify(mongo, org.mockito.Mockito.times(1)).insert(any(Owner.class));
 

@@ -2,6 +2,7 @@ package com.studentpg.modules.owner.service;
 
 import com.studentpg.common.exception.ConflictException;
 import com.studentpg.common.exception.RateLimitExceededException;
+import com.studentpg.common.exception.ServiceUnavailableException;
 import com.studentpg.infrastructure.cloudinary.CloudinaryService;
 import com.studentpg.infrastructure.email.EmailService;
 import com.studentpg.modules.owner.dto.request.ChangePasswordRequest;
@@ -46,9 +47,15 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.Date;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 import java.time.Instant;
 
@@ -64,7 +71,17 @@ public class OwnerService {
     private static final int MAX_OTP_ATTEMPTS = 5;
     private static final long OTP_VALID_MILLIS = 10 * 60 * 1000L;
     private static final long PENDING_REGISTRATION_TTL_MILLIS = 24L * 60L * 60L * 1000L;
-    private static final int MAX_TX_TRANSIENT_RETRIES = 2;
+    // Bounded for ~10-way concurrent bursts on a single PendingRegistration document:
+    // up to 8 retries (9 attempts) with equal-jitter exponential backoff (15ms..250ms)
+    // capped by a 2000ms total retry wall-clock budget.
+    static final int MAX_TX_TRANSIENT_RETRIES = 8;
+    static final long TX_RETRY_BASE_BACKOFF_MS = 15L;
+    static final long TX_RETRY_MAX_BACKOFF_MS = 250L;
+    static final long MAX_TX_RETRY_DURATION_MS = 2000L;
+    static final String REGISTRATION_TEMP_UNAVAILABLE_MESSAGE =
+            "Unable to complete registration right now. Please try again.";
+    static final String REGISTRATION_AMBIGUOUS_COMMIT_MESSAGE =
+            "Unable to confirm registration right now. Please try logging in or registering again.";
     private static final long MAX_VERIFICATION_DOCUMENT_BYTES = 5L * 1024 * 1024;
 
     public record RegistrationResult(String message, String challengeId) {}
@@ -437,12 +454,44 @@ public class OwnerService {
             String storedHash,
             long now
     ) {
+        return executeAtomicRegistrationTransaction(
+                pending,
+                email,
+                challengeId,
+                storedHash,
+                now,
+                System::nanoTime,
+                Thread::sleep
+        );
+    }
+
+    @FunctionalInterface
+    interface InterruptibleDelay {
+        void sleepMillis(long millis) throws InterruptedException;
+    }
+
+    Owner executeAtomicRegistrationTransaction(
+            PendingRegistration pending,
+            String email,
+            String challengeId,
+            String storedHash,
+            long now,
+            LongSupplier nanoClock,
+            InterruptibleDelay sleeper
+    ) {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         Pattern exactEmailIgnoreCase = Pattern.compile("^" + Pattern.quote(email) + "$", Pattern.CASE_INSENSITIVE);
+        long deadlineNanos = nanoClock.getAsLong() + TimeUnit.MILLISECONDS.toNanos(MAX_TX_RETRY_DURATION_MS);
         int attempt = 0;
 
         while (true) {
+            if (Thread.currentThread().isInterrupted()) {
+                Thread.currentThread().interrupt();
+                logger.warn("Registration transaction interrupted before attempt {}", attempt + 1);
+                throw new ServiceUnavailableException(REGISTRATION_TEMP_UNAVAILABLE_MESSAGE);
+            }
             try {
+                // Each attempt executes inside a brand-new MongoDB transaction and reads fresh DB state.
                 return tx.execute(status -> {
                     Query consumeQuery = Query.query(new Criteria().andOperator(
                             Criteria.where("_id").is(challengeId),
@@ -490,27 +539,49 @@ public class OwnerService {
             } catch (RegistrationAbortException | DuplicateKeyException ex) {
                 return null;
             } catch (RuntimeException ex) {
+                // Check ambiguous commit outcome FIRST: never retry when commit status is unknown.
                 if (hasMongoErrorLabel(ex, "UnknownTransactionCommitResult")) {
-                    // Ambiguous commit: fail closed without retrying or issuing a session cookie.
                     logger.error("Registration transaction commit outcome is ambiguous ({})",
                             ex.getClass().getSimpleName());
-                    throw new IllegalStateException(
-                            "Unable to confirm registration right now. Please try logging in or registering again.");
+                    throw new ServiceUnavailableException(REGISTRATION_AMBIGUOUS_COMMIT_MESSAGE);
                 }
                 if (hasMongoErrorLabel(ex, "TransientTransactionError") && attempt < MAX_TX_TRANSIENT_RETRIES) {
+                    long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - nanoClock.getAsLong());
+                    if (remainingMs <= 0L) {
+                        logger.error("Registration transaction retry budget expired ({}, attempts={})",
+                                ex.getClass().getSimpleName(), attempt + 1);
+                        throw new ServiceUnavailableException(REGISTRATION_TEMP_UNAVAILABLE_MESSAGE);
+                    }
+                    long expBackoff = Math.min(
+                            TX_RETRY_MAX_BACKOFF_MS,
+                            TX_RETRY_BASE_BACKOFF_MS * (1L << Math.min(attempt, 10))
+                    );
+                    long half = Math.max(1L, expBackoff / 2L);
+                    long jittered = half + ThreadLocalRandom.current().nextLong(half + 1L);
+                    long delayMs = Math.min(jittered, remainingMs);
                     attempt++;
-                    logger.warn("Retrying transient registration transaction error (attempt {})", attempt);
+                    logger.warn("Retrying transient registration transaction error (attempt {}, backoffMs={})",
+                            attempt, delayMs);
+                    try {
+                        sleeper.sleepMillis(delayMs);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        logger.warn("Registration transaction interrupted during retry backoff (attempt {})", attempt);
+                        throw new ServiceUnavailableException(REGISTRATION_TEMP_UNAVAILABLE_MESSAGE);
+                    }
                     continue;
                 }
-                logger.error("Registration transaction failed ({})", ex.getClass().getSimpleName());
-                throw new IllegalStateException("Unable to complete registration right now. Please try again.");
+                logger.error("Registration transaction failed ({}, attempts={})",
+                        ex.getClass().getSimpleName(), attempt + 1);
+                throw new ServiceUnavailableException(REGISTRATION_TEMP_UNAVAILABLE_MESSAGE);
             }
         }
     }
 
-    private static boolean hasMongoErrorLabel(Throwable ex, String label) {
+    static boolean hasMongoErrorLabel(Throwable ex, String label) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         Throwable cursor = ex;
-        while (cursor != null) {
+        while (cursor != null && visited.add(cursor)) {
             if (cursor instanceof MongoException mongoEx && mongoEx.hasErrorLabel(label)) {
                 return true;
             }
